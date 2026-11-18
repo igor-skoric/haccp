@@ -231,3 +231,47 @@ class TaskSettingsTests(TestCase):
         self.post_task(daily, enabled='on', due_time='10:00', weekday='3')
         daily.refresh_from_db()
         self.assertIsNone(daily.weekday)
+
+    def test_owner_can_assign_catalog_when_empty(self):
+        empty = Organization.objects.create(
+            name='Bez zadataka',
+            industry=self.industry,
+            tasks_started_on=date(2026, 10, 1),
+        )
+        owner = User.objects.create_user(
+            username='vlasnik-prazan',
+            password='test-pass',
+            organization=empty,
+            role=User.Role.OWNER,
+        )
+        self.assertFalse(OrganizationTask.objects.filter(organization=empty).exists())
+        self.client.force_login(owner)
+        page = self.client.get(reverse('task_settings'))
+        self.assertContains(page, 'Ovom objektu još nisu dodeljeni zadaci.')
+        self.assertContains(page, 'Dodeli zadatke iz kataloga')
+        response = self.client.post(
+            reverse('task_settings'),
+            {'action': 'assign_catalog'},
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(OrganizationTask.objects.filter(organization=empty).exists())
+        self.assertTrue(
+            OrganizationTask.objects.filter(
+                organization=empty,
+                definition__record_key='receiving',
+                enabled=True,
+            ).exists()
+        )
+        again = self.client.post(reverse('task_settings'), {'action': 'assign_catalog'})
+        self.assertEqual(again.status_code, 302)
+        staff = User.objects.create_user(
+            username='staff-prazan',
+            password='test-pass',
+            organization=empty,
+            role=User.Role.STAFF,
+        )
+        self.client.force_login(staff)
+        self.assertEqual(
+            self.client.post(reverse('task_settings'), {'action': 'assign_catalog'}).status_code,
+            403,
+        )

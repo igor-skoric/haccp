@@ -8,6 +8,7 @@ from django.urls import reverse
 from accounts.models import User
 from accounts.permissions import can_configure, is_platform_admin, require_configure
 from ops.models import ColdSpot, OrganizationTask
+from ops.scheduling import assign_organization_tasks
 from ops.temperatures import ensure_cold_spots, limits_for_spot, update_cold_spot_config
 
 from .forms import (
@@ -299,6 +300,18 @@ def task_settings(request):
     )
     bound = None
     if request.method == 'POST':
+        action = (request.POST.get('action') or '').strip()
+        if action == 'assign_catalog':
+            created = assign_organization_tasks(request.tenant)
+            if created:
+                messages.success(
+                    request,
+                    f'Dodeljeno {created} zadataka iz kataloga. Uključi one koje objekat koristi.',
+                )
+            else:
+                messages.info(request, 'Katalog je već dodeljen ovom objektu.')
+            return redirect(_with_org(reverse('task_settings'), organizations, org))
+
         raw = request.POST.get('task', '')
         if not str(raw).isdigit():
             raise Http404

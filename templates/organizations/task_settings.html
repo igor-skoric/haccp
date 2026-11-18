@@ -9,6 +9,11 @@
     <p class="lede">Izmena dana ili vremena važi za naredne pojave. Već upisani rokovi ostaju.</p>
     {% if not rows %}
       <p class="lede">Ovom objektu još nisu dodeljeni zadaci.</p>
+      <form method="post" class="stack-form" novalidate>
+        {% csrf_token %}
+        <input type="hidden" name="action" value="assign_catalog">
+        <button class="button" type="submit">Dodeli zadatke iz kataloga</button>
+      </form>
     {% endif %}
     {% for row in rows %}
       <form method="post" class="task-setting" novalidate>
