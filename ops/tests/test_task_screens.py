@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from unittest.mock import patch
 
 from django.test import TestCase
@@ -8,9 +8,12 @@ from accounts.models import User
 from ops.hygiene import seed_lines
 from ops.models import DayTaskDone, HygieneCheck, OrganizationTask, TaskDefinition, TaskOccurrence
 from ops.scheduling import BELGRADE, assign_organization_tasks
+from ops.temperatures import ensure_cold_spots, record_temperature
 from organizations.models import Industry, Organization
 
 NOW = datetime(2026, 10, 16, 8, 0, tzinfo=BELGRADE)
+ORG_STARTED = date(2026, 10, 1)
+WEEK_STARTED = date(2026, 10, 12)
 
 
 class TaskScreenTests(TestCase):
@@ -23,12 +26,12 @@ class TaskScreenTests(TestCase):
         self.org = Organization.objects.create(
             name='Ekran',
             industry=self.industry,
-            tasks_started_on=NOW.date(),
+            tasks_started_on=ORG_STARTED,
         )
         self.other_org = Organization.objects.create(
             name='Drugi ekran',
             industry=self.other,
-            tasks_started_on=NOW.date(),
+            tasks_started_on=ORG_STARTED,
         )
         self.staff = User.objects.create_user(
             username='ekran-radnik',
@@ -44,8 +47,22 @@ class TaskScreenTests(TestCase):
             organization=self.other_org,
             role=User.Role.STAFF,
         )
+        # Dnevni zadaci od ekranskog dana; NP/MP od početka tekućeg perioda.
         assign_organization_tasks(self.org, on_date=NOW.date())
         assign_organization_tasks(self.other_org, on_date=NOW.date())
+        for org, code, started in (
+            (self.org, 't2w', WEEK_STARTED),
+            (self.org, 't2m', ORG_STARTED),
+            (self.other_org, 't2w', WEEK_STARTED),
+            (self.other_org, 't2m', ORG_STARTED),
+        ):
+            ot = OrganizationTask.objects.get(organization=org, definition__code=code)
+            ot.active_from = started
+            ot.save(update_fields=['active_from'])
+            window = ot.activations.filter(ended_on__isnull=True).first()
+            if window is not None and window.started_on != started:
+                window.started_on = started
+                window.save(update_fields=['started_on'])
         monthly = TaskDefinition.objects.create(
             code='mesecni-ekran',
             title='Mesečna kontrola',
@@ -56,7 +73,7 @@ class TaskScreenTests(TestCase):
         OrganizationTask.objects.create(
             organization=self.org,
             definition=monthly,
-            active_from=NOW.date(),
+            active_from=ORG_STARTED,
         )
         self.client.force_login(self.staff)
 
@@ -72,36 +89,45 @@ class TaskScreenTests(TestCase):
             period_end__gte=NOW.date(),
         )
 
+    def measure_temperature_duty(self):
+        for spot in ensure_cold_spots(self.org):
+            record_temperature(self.org, self.staff, spot, '4.0', when=NOW)
+
     def test_screens_list_real_periods_and_keep_history(self):
         with self.at_screen_time():
             home = self.client.get(reverse('today'))
             tasks = self.client.get(reverse('tasks'))
         self.assertEqual(home.status_code, 200)
-        self.assertContains(home, 'Pregled temperatura vitrina')
-        self.assertContains(home, 'Higijena radnog prostora')
-        self.assertContains(home, 'Mesečna kontrola')
-        # t4 je naslednikovan; NP/MP još nisu na tabli (čekaju complete servis)
-        self.assertNotContains(home, 'Nedeljno čišćenje vitrina')
-        self.assertNotContains(home, 'Nedeljna higijena rashladnih')
-        self.assertNotContains(home, 'Mesečna generalna higijena')
-        self.assertContains(home, 'csrfmiddlewaretoken')
-        self.assertContains(home, reverse('hygiene_today'))
-        self.assertContains(home, 'Zaostalo')
+        self.assertContains(home, 'Sledeća obaveza')
+        self.assertIsNotNone(home.context['next_task'])
+        self.assertGreater(home.context['duties_count'], 1)
+        self.assertContains(tasks, 'Pregled temperatura vitrina')
+        self.assertContains(tasks, 'Higijena radnog prostora')
+        self.assertContains(tasks, 'Mesečna kontrola')
+        self.assertNotContains(tasks, 'Nedeljno čišćenje vitrina')
+        self.assertContains(tasks, 'Nedeljna higijena rashladnih')
+        self.assertContains(tasks, 'Mesečna generalna higijena')
+        self.assertContains(tasks, 'csrfmiddlewaretoken')
+        self.assertContains(tasks, reverse('hygiene_today'))
         self.assertEqual(home.context['missed_count'], 0)
+        self.assertNotContains(home, 'Zaostale obaveze')
         self.assertNotContains(home, 'Propušteno')
-        self.assertNotContains(tasks, 'Propušteno')
+        self.assertEqual(tasks.context['tasks_tab'], 'active')
         self.assertContains(tasks, 'Kasni')
+        with self.at_screen_time():
+            missed_tab = self.client.get(reverse('tasks') + '?tab=missed')
+        self.assertEqual(missed_tab.context['tasks_tab'], 'missed')
+        self.assertEqual(missed_tab.context['task_counts']['missed'], home.context['missed_count'])
 
         temperature = self.open_task('t1')
-        with self.at_screen_time():
-            done = self.client.post(reverse('task_done', args=[temperature.pk]), {'next': 'today'})
-        self.assertEqual(done.status_code, 302)
+        self.measure_temperature_duty()
         temperature.refresh_from_db()
+        self.assertEqual(temperature.status, TaskOccurrence.Status.DONE)
         self.assertEqual(temperature.done_by, self.staff)
         self.assertIsNotNone(temperature.done_at)
         with self.at_screen_time():
             home_after = self.client.get(reverse('today'))
-            tasks_after = self.client.get(reverse('tasks'))
+            tasks_after = self.client.get(reverse('tasks') + '?tab=done')
         self.assertNotContains(home_after, reverse('task_done', args=[temperature.pk]))
         self.assertContains(tasks_after, 'Završeno')
         self.assertTrue(TaskOccurrence.objects.filter(pk=temperature.pk).exists())
@@ -110,8 +136,7 @@ class TaskScreenTests(TestCase):
         with self.at_screen_time():
             self.client.get(reverse('today'))
         occurrence = self.open_task('t1')
-        with self.at_screen_time():
-            self.client.post(reverse('task_done', args=[occurrence.pk]), {'next': 'tasks'})
+        self.measure_temperature_duty()
         occurrence.refresh_from_db()
         actor = occurrence.done_by
         moment = occurrence.done_at
@@ -150,8 +175,10 @@ class TaskScreenTests(TestCase):
         )
         with self.at_screen_time():
             home = self.client.get(reverse('today'))
-        self.assertContains(home, 'Automatski')
+            tasks = self.client.get(reverse('tasks'))
+        self.assertContains(tasks, 'Automatski')
         self.assertNotContains(home, reverse('task_done', args=[row.pk]))
+        self.assertNotContains(tasks, reverse('task_done', args=[row.pk]))
         self.assertEqual(self.client.post(reverse('task_done', args=[row.pk])).status_code, 403)
         row.refresh_from_db()
         self.assertEqual(row.status, TaskOccurrence.Status.OPEN)
@@ -240,8 +267,10 @@ class TaskScreenTests(TestCase):
         self.cover_from('t1', NOW.date() - timedelta(days=1))
         with self.at_screen_time():
             home = self.client.get(reverse('today'))
+            missed_tab = self.client.get(reverse('tasks') + '?tab=missed')
         self.assertContains(home, 'Zaostalo')
-        self.assertContains(home, 'Propušteno')
+        self.assertContains(home, 'Zaostale obaveze')
+        self.assertContains(missed_tab, 'Propušteno')
         missed = TaskOccurrence.objects.get(
             organization=self.org,
             organization_task__definition__code='t1',
@@ -249,6 +278,7 @@ class TaskScreenTests(TestCase):
         )
         self.assertEqual(missed.status, TaskOccurrence.Status.MISSED)
         self.assertNotContains(home, reverse('task_done', args=[missed.pk]))
+        self.assertNotContains(missed_tab, reverse('task_done', args=[missed.pk]))
 
         current = self.open_task('t1')
         late_at = datetime(2026, 10, 16, 11, 0, tzinfo=BELGRADE)
@@ -258,7 +288,7 @@ class TaskScreenTests(TestCase):
             done_at=late_at,
         )
         with self.at_screen_time():
-            tasks = self.client.get(reverse('tasks'))
+            tasks = self.client.get(reverse('tasks') + '?tab=done')
             home_after = self.client.get(reverse('today'))
         self.assertContains(tasks, 'Kasno')
         self.assertNotContains(home_after, reverse('task_done', args=[current.pk]))
@@ -287,18 +317,22 @@ class TaskScreenTests(TestCase):
         )
         with self.at_screen_time():
             home = self.client.get(reverse('today'))
-        self.assertContains(home, 'Unos još nije dostupan')
+            tasks = self.client.get(reverse('tasks'))
+        self.assertContains(tasks, 'Unos još nije dostupan')
         self.assertNotContains(home, reverse('task_done', args=[row.pk]))
+        self.assertNotContains(tasks, reverse('task_done', args=[row.pk]))
         self.assertEqual(self.client.post(reverse('task_done', args=[row.pk])).status_code, 403)
 
     def test_receiving_event_shows_without_occurrence(self):
         with self.at_screen_time():
             home = self.client.get(reverse('today'))
             tasks = self.client.get(reverse('tasks'))
-        self.assertContains(home, 'Novi prijem')
-        self.assertContains(home, 'Prijem sirovina')
-        self.assertContains(home, reverse('receiving_create'))
-        self.assertNotContains(home, 'Unos još nije dostupan')
+        self.assertNotContains(home, 'Novi prijem')
+        self.assertNotContains(home, 'Prijem sirovina')
+        self.assertContains(tasks, 'Novi prijem')
+        self.assertContains(tasks, 'Prijem sirovina')
+        self.assertContains(tasks, reverse('receiving_create'))
+        self.assertNotContains(tasks, 'Unos još nije dostupan')
         self.assertContains(tasks, 'Istorija prijema')
 
     def test_legacy_weekly_duplicates_do_not_become_two_open_tasks(self):

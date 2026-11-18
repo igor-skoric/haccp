@@ -68,6 +68,7 @@ class ReceivingUITests(TestCase):
             'action': 'add_line',
             'raw_material': 'Brašno T-500',
             'manufacturer': 'Mlin',
+            'lot_number': 'LOT-2501',
             'quantity': '25 kg',
             'visual_check': GoodsReceiptLine.Check.OK,
             'product_safety': GoodsReceiptLine.Check.OK,
@@ -134,6 +135,7 @@ class ReceivingUITests(TestCase):
             'line_id': line.pk,
             f'{prefix}-raw_material': 'Brašno T-400',
             f'{prefix}-manufacturer': 'Mlin',
+            f'{prefix}-lot_number': 'LOT-2502',
             f'{prefix}-quantity': '50 kg',
             f'{prefix}-visual_check': GoodsReceiptLine.Check.OK,
             f'{prefix}-product_safety': GoodsReceiptLine.Check.OK,
@@ -142,6 +144,7 @@ class ReceivingUITests(TestCase):
         self.assertEqual(update.status_code, 302)
         line.refresh_from_db()
         self.assertEqual(line.raw_material, 'Brašno T-400')
+        self.assertEqual(line.lot_number, 'LOT-2502')
         self.assertEqual(line.quantity, '50 kg')
 
         self.client.post(detail, self.line_payload(raw_material='Ulje', quantity='10 l'))
@@ -194,6 +197,7 @@ class ReceivingUITests(TestCase):
             'line_id': line.pk,
             f'{prefix}-raw_material': 'Promena',
             f'{prefix}-manufacturer': 'Mlin',
+            f'{prefix}-lot_number': 'LOT-X',
             f'{prefix}-quantity': '1 kg',
             f'{prefix}-visual_check': GoodsReceiptLine.Check.OK,
             f'{prefix}-product_safety': GoodsReceiptLine.Check.OK,
@@ -238,7 +242,8 @@ class ReceivingUITests(TestCase):
         self.assertEqual(bare.status_code, 403)
         self.assertEqual(GoodsReceipt.objects.count(), 0)
 
-        page = csrf_client.get(reverse('today'))
+        # /danas/ u ručnom režimu više nema CSRF forme za t1; token uzimamo sa /zadaci/.
+        page = csrf_client.get(reverse('tasks'))
         token = str(page.context['csrf_token'])
         with self.at_now():
             ok = csrf_client.post(

@@ -1,6 +1,6 @@
 from django import forms
 
-from ops.models import OrganizationTask, TaskDefinition
+from ops.models import ColdSpot, OrganizationTask, TaskDefinition
 
 from .models import OrganizationSettings
 
@@ -129,3 +129,56 @@ class SensorSettingsForm(_SettingsForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields['sensor_stale_minutes'].widget.attrs.update({'min': '1', 'max': '180'})
+
+
+class ColdSpotConfigForm(forms.ModelForm):
+    """Granice i priprema nadzora po mernoj poziciji."""
+
+    class Meta:
+        model = ColdSpot
+        fields = (
+            'temp_min_c',
+            'temp_max_c',
+            'monitoring_enabled',
+            'expected_interval_minutes',
+            'alarm_tolerance_minutes',
+            'recovery_good_readings',
+            'missing_reading_threshold_minutes',
+        )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for name, field in self.fields.items():
+            if name == 'monitoring_enabled':
+                field.label = 'Automatski monitoring (IoT)'
+                continue
+            field.widget.attrs['class'] = 'input'
+        self.fields['temp_min_c'].required = False
+        self.fields['temp_max_c'].required = False
+        self.fields['temp_min_c'].label = 'Donja granica (°C)'
+        self.fields['temp_max_c'].label = 'Gornja granica (°C)'
+        self.fields['temp_min_c'].help_text = 'Prazno = podrazumevana granica objekta'
+        self.fields['temp_max_c'].help_text = 'Prazno = podrazumevana granica objekta'
+        self.fields['temp_min_c'].widget.attrs.update({'step': '0.1', 'inputmode': 'decimal'})
+        self.fields['temp_max_c'].widget.attrs.update({'step': '0.1', 'inputmode': 'decimal'})
+        self.fields['expected_interval_minutes'].label = 'Očekivani interval (min)'
+        self.fields['alarm_tolerance_minutes'].label = 'Tolerancija pre alarma (min)'
+        self.fields['recovery_good_readings'].label = 'Dobra merenja za oporavak'
+        self.fields['missing_reading_threshold_minutes'].label = 'Prag nedostajućih (min)'
+        for name in (
+            'expected_interval_minutes',
+            'alarm_tolerance_minutes',
+            'recovery_good_readings',
+            'missing_reading_threshold_minutes',
+        ):
+            self.fields[name].widget.attrs.update({'inputmode': 'numeric'})
+
+    def clean(self):
+        cleaned = super().clean()
+        low = cleaned.get('temp_min_c')
+        high = cleaned.get('temp_max_c')
+        if (low is None) ^ (high is None):
+            self.add_error('temp_max_c', 'Upiši obe granice ili ostavi prazno za podrazumevane.')
+        elif low is not None and high is not None and low >= high:
+            self.add_error('temp_max_c', 'Gornja granica mora biti viša od donje.')
+        return cleaned

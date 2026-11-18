@@ -75,6 +75,7 @@ class ReceivingCancelServiceTests(TestCase):
         data = {
             'raw_material': 'Brašno',
             'manufacturer': 'Mlin',
+            'lot_number': 'LOT-1001',
             'quantity': '10 kg',
             'visual_check': GoodsReceiptLine.Check.OK,
             'product_safety': GoodsReceiptLine.Check.OK,

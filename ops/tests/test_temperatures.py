@@ -48,6 +48,9 @@ class TemperatureFlowTests(TestCase):
         self.assertContains(page, '5,0')
 
     def test_out_of_range_opens_alert_until_corrective(self):
+        from ops.models import AlarmEpisode
+        from ops.alarm_episodes import record_alarm_reaction
+
         spot = ColdSpot.objects.filter(organization=self.org).first()
         self.client.force_login(self.staff)
         response = self.client.post(reverse('temperatures'), {
@@ -60,16 +63,21 @@ class TemperatureFlowTests(TestCase):
         self.assertFalse(reading.is_within_limits)
         self.assertTrue(reading.alert_open)
 
-        alerts = [a for a in open_alerts(self.org) if a['open'] and a.get('reading_id') == reading.pk]
-        self.assertEqual(len(alerts), 1)
+        # Novo OOR ide u AlarmEpisode; nije više u legacy open_alerts.
+        self.assertEqual(
+            [a for a in open_alerts(self.org) if a.get('reading_id') == reading.pk],
+            [],
+        )
+        ep = AlarmEpisode.objects.get(organization=self.org, source=AlarmEpisode.Source.MANUAL)
+        self.assertTrue(ep.is_active_alarm)
 
-        closed = self.client.post(reverse('temperature_corrective', args=[reading.pk]), {
-            'corrective_action': 'Proizvodi prebačeni u drugu vitrinu',
-            'next': 'alerts',
-        })
-        self.assertEqual(closed.status_code, 302)
-        reading.refresh_from_db()
-        self.assertFalse(reading.alert_open)
+        record_alarm_reaction(
+            self.org, self.staff, ep, 'Proizvodi prebačeni u drugu vitrinu',
+        )
+        ep.refresh_from_db()
+        self.assertTrue(ep.has_reaction)
+        self.assertIsNone(ep.recovered_at)
+        self.assertTrue(ep.is_active_alarm)
 
     def test_record_temperature_helper(self):
         spot = ColdSpot.objects.filter(organization=self.org).first()

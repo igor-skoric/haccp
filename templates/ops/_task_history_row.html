@@ -1,0 +1,27 @@
+{% if task.href %}
+  <a class="task-row {% if task.done %}is-done{% endif %} prio-{{ task.priority }}" href="{{ task.href }}">
+{% else %}
+  <div class="task-row {% if task.done %}is-done{% endif %} prio-{{ task.priority }} is-locked">
+{% endif %}
+    <span class="task-check" aria-hidden="true">{{ task.mark }}</span>
+    <div class="task-main">
+      <strong>{{ task.title }}</strong>
+      <span class="task-history-meta">
+        {% if task.status == 'done' %}
+          {% if task.moment_label %}{{ task.moment_label }}{% endif %}
+          {% if task.done_by_label %}{% if task.moment_label %} · {% endif %}{{ task.done_by_label }}{% endif %}
+          {% if task.result_label %} · {{ task.result_label }}{% endif %}
+          {% if task.receipt_label %} · {{ task.receipt_label }}{% endif %}
+          {% if task.legacy_label %} · {{ task.legacy_label }}{% endif %}
+        {% else %}
+          Propušteno · Rok {{ task.period_end|date:"d.m.Y." }}
+          {% if task.missed_handling_label %} · {{ task.missed_handling_label }}{% endif %}
+        {% endif %}
+      </span>
+    </div>
+    <span class="task-when">{% if task.status == 'done' %}Završeno{% elif task.action_label %}{{ task.action_label }}{% else %}Propušteno{% endif %}</span>
+{% if task.href %}
+  </a>
+{% else %}
+  </div>
+{% endif %}

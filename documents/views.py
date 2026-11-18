@@ -1,16 +1,20 @@
 import copy
+import mimetypes
+import os
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core.exceptions import ValidationError
 from django.db import connection, transaction
 from django.db.models import Count, Q
-from django.http import Http404
+from django.http import FileResponse, Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
-from django.views.decorators.http import require_http_methods
+from django.views.decorators.clickjacking import xframe_options_sameorigin
+from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
-from accounts.permissions import can_operate
+from accounts.permissions import can_operate, require_tenant
 
 from .checklist import (
     annotate_progress,
@@ -21,9 +25,19 @@ from .checklist import (
     present_run,
     progress_counts,
 )
+from .forms import CustomGeneralDocumentForm, GeneralDocumentUploadForm
 from .formatting import format_fixed_document
+from .general import (
+    FIXED_SLOT_TOTAL,
+    add_custom_document,
+    build_office_preview_html,
+    document_preview_kind,
+    general_slot_board,
+    replace_document_file,
+    upsert_fixed_document,
+)
 from .kinds import KIND_BY_CODE, KINDS
-from .models import DocumentTemplate, InspectionRecord
+from .models import DocumentTemplate, InspectionRecord, OrganizationGeneralDocument
 
 
 @login_required
@@ -193,7 +207,7 @@ def _render_run(request, document, record, tenant):
     })
 
 
-def library_counts():
+def library_counts(organization=None):
     rows = (
         DocumentTemplate.objects.values('kind')
         .annotate(
@@ -202,8 +216,182 @@ def library_counts():
         )
     )
     by_kind = {row['kind']: row for row in rows}
-    cards = []
+    filled = 0
+    if organization is not None:
+        filled = (
+            OrganizationGeneralDocument.objects
+            .filter(
+                organization=organization,
+                slot__in=OrganizationGeneralDocument.FIXED_SLOTS,
+            )
+            .count()
+        )
+    cards = [{
+        'code': 'OG',
+        'label': 'Opšti dokumenti',
+        'url_name': 'general_documents',
+        'fixed': filled,
+        'total': FIXED_SLOT_TOTAL,
+        'stat_label': f'{filled}/{FIXED_SLOT_TOTAL} obaveznih',
+    }]
     for item in KINDS:
         stats = by_kind.get(item['code'], {'total': 0, 'fixed': 0})
         cards.append({**item, **stats})
     return cards
+
+
+@login_required
+@require_tenant
+@require_http_methods(['GET', 'POST'])
+def general_documents(request):
+    org = request.tenant
+    writable = can_operate(request.user, org)
+    upload_form = GeneralDocumentUploadForm()
+    custom_form = CustomGeneralDocumentForm()
+
+    if request.method == 'POST':
+        if not writable:
+            return render(request, '403.html', status=403)
+        action = request.POST.get('action')
+        if action == 'upload':
+            upload_form = GeneralDocumentUploadForm(request.POST, request.FILES)
+            slot = (request.POST.get('slot') or '').strip()
+            if upload_form.is_valid():
+                try:
+                    upsert_fixed_document(
+                        org,
+                        request.user,
+                        slot=slot,
+                        uploaded_file=upload_form.cleaned_data['file'],
+                    )
+                except ValidationError as exc:
+                    messages.error(request, '; '.join(_flatten_errors(exc)))
+                else:
+                    messages.success(request, 'Dokument je sačuvan.')
+                    return redirect('general_documents')
+        elif action == 'replace':
+            upload_form = GeneralDocumentUploadForm(request.POST, request.FILES)
+            doc = get_object_or_404(
+                OrganizationGeneralDocument,
+                pk=request.POST.get('document_id'),
+                organization=org,
+            )
+            if upload_form.is_valid():
+                try:
+                    replace_document_file(
+                        org,
+                        request.user,
+                        doc,
+                        upload_form.cleaned_data['file'],
+                    )
+                except ValidationError as exc:
+                    messages.error(request, '; '.join(_flatten_errors(exc)))
+                else:
+                    messages.success(request, 'Dokument je zamenjen.')
+                    return redirect('general_documents')
+        elif action == 'add_custom':
+            custom_form = CustomGeneralDocumentForm(request.POST, request.FILES)
+            if custom_form.is_valid():
+                try:
+                    add_custom_document(
+                        org,
+                        request.user,
+                        title=custom_form.cleaned_data['title'],
+                        uploaded_file=custom_form.cleaned_data['file'],
+                    )
+                except ValidationError as exc:
+                    messages.error(request, '; '.join(_flatten_errors(exc)))
+                else:
+                    messages.success(request, 'Dokument je dodat.')
+                    return redirect('general_documents')
+        elif action == 'delete':
+            doc = get_object_or_404(
+                OrganizationGeneralDocument,
+                pk=request.POST.get('document_id'),
+                organization=org,
+            )
+            doc.delete()
+            messages.success(request, 'Dokument je obrisan.')
+            return redirect('general_documents')
+        else:
+            messages.error(request, 'Nepoznata radnja.')
+
+    board = general_slot_board(org)
+    return render(request, 'documents/general.html', {
+        'nav': 'docs',
+        'back_url': reverse('dashboard'),
+        'writable': writable,
+        'board': board,
+        'upload_form': upload_form,
+        'custom_form': custom_form,
+        'show_custom_form': custom_form.is_bound and custom_form.errors,
+    })
+
+
+@xframe_options_sameorigin
+@require_tenant
+@require_GET
+def general_document_preview(request, pk):
+    org = request.tenant
+    doc = get_object_or_404(
+        OrganizationGeneralDocument,
+        pk=pk,
+        organization=org,
+    )
+    if not doc.file:
+        raise Http404
+    if document_preview_kind(doc) == 'office':
+        response = HttpResponse(
+            build_office_preview_html(doc),
+            content_type='text/html; charset=utf-8',
+        )
+        response['X-Frame-Options'] = 'SAMEORIGIN'
+        return response
+    return _serve_general_document(request, pk, as_attachment=False)
+
+
+@login_required
+@require_tenant
+@require_GET
+def general_document_download(request, pk):
+    return _serve_general_document(request, pk, as_attachment=True)
+
+
+def _serve_general_document(request, pk, *, as_attachment):
+    org = request.tenant
+    doc = get_object_or_404(
+        OrganizationGeneralDocument,
+        pk=pk,
+        organization=org,
+    )
+    if not doc.file:
+        raise Http404
+    filename = doc.original_name or os.path.basename(doc.file.name)
+    content_type, _ = mimetypes.guess_type(filename)
+    if not content_type:
+        content_type, _ = mimetypes.guess_type(doc.file.name)
+    if not content_type:
+        content_type = 'application/octet-stream'
+    response = FileResponse(
+        doc.file.open('rb'),
+        as_attachment=as_attachment,
+        filename=filename,
+        content_type=content_type,
+    )
+    if not as_attachment:
+        response['Content-Disposition'] = f'inline; filename="{filename}"'
+        response['X-Frame-Options'] = 'SAMEORIGIN'
+        # FileResponse može da prosledi middleware DENY ako header kasnije nestane.
+        response.headers['X-Frame-Options'] = 'SAMEORIGIN'
+    return response
+
+
+def _flatten_errors(exc):
+    if hasattr(exc, 'message_dict'):
+        items = []
+        for messages_list in exc.message_dict.values():
+            items.extend(str(item) for item in messages_list)
+        return items
+    if hasattr(exc, 'messages'):
+        return [str(item) for item in exc.messages]
+    return [str(exc)]

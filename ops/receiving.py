@@ -23,6 +23,7 @@ RECEIVING_KEY = 'receiving'
 LINE_FIELDS = (
     'raw_material',
     'manufacturer',
+    'lot_number',
     'quantity',
     'visual_check',
     'product_safety',
@@ -79,6 +80,7 @@ def update_goods_receipt_line(organization, user, line, **fields):
     merged = {
         'raw_material': line.raw_material,
         'manufacturer': line.manufacturer,
+        'lot_number': line.lot_number,
         'quantity': line.quantity,
         'visual_check': line.visual_check,
         'product_safety': line.product_safety,
@@ -278,11 +280,17 @@ def _receipt_for(organization, receipt):
 
 
 def _lock_receipt(receipt_id, organization):
+    """Zaključaj GoodsReceipt red. Bez select_related na nullable FK.
+
+    PostgreSQL ne dozvoljava FOR UPDATE na nullable strani OUTER JOIN-a
+    (npr. select_related('task_occurrence')). Occurrence se zaključava
+    odvojeno preko _lock_occurrence(task_occurrence_id).
+    """
     qs = GoodsReceipt.objects.filter(pk=receipt_id, organization=organization)
     if connection.features.has_select_for_update:
         qs = qs.select_for_update()
     try:
-        return qs.prefetch_related('lines').select_related('task_occurrence').get()
+        return qs.prefetch_related('lines').get()
     except GoodsReceipt.DoesNotExist as exc:
         raise GoodsReceipt.DoesNotExist('Prijem nije dostupan.') from exc
 
@@ -301,6 +309,7 @@ def _validated_line_fields(fields, *, require_complete):
 
     raw_material = (fields.get('raw_material') or '').strip()
     manufacturer = (fields.get('manufacturer') or '').strip()
+    lot_number = (fields.get('lot_number') or '').strip()
     quantity = (fields.get('quantity') or '').strip()
     visual_check = fields.get('visual_check') or ''
     product_safety = fields.get('product_safety') or ''
@@ -310,6 +319,8 @@ def _validated_line_fields(fields, *, require_complete):
         errors['raw_material'] = 'Upiši sirovinu.'
     if require_complete and not manufacturer:
         errors['manufacturer'] = 'Upiši proizvođača.'
+    if require_complete and not lot_number:
+        errors['lot_number'] = 'Upiši LOT broj.'
     if require_complete and not quantity:
         errors['quantity'] = 'Upiši količinu.'
     if require_complete and visual_check not in GoodsReceiptLine.Check.values:
@@ -322,6 +333,7 @@ def _validated_line_fields(fields, *, require_complete):
     data = {
         'raw_material': raw_material,
         'manufacturer': manufacturer,
+        'lot_number': lot_number,
         'quantity': quantity,
         'visual_check': visual_check,
         'product_safety': product_safety,

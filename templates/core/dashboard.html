@@ -11,7 +11,13 @@
         <a class="hub-card" href="{% url card.url_name %}">
           <span class="doc-code">{{ card.code }}</span>
           <strong>{{ card.label }}</strong>
-          <span>{{ card.fixed }} istih od {{ card.total }}</span>
+          <span>
+            {% if card.stat_label %}
+              {{ card.stat_label }}
+            {% else %}
+              {{ card.fixed }} istih od {{ card.total }}
+            {% endif %}
+          </span>
         </a>
       {% endfor %}
     </div>

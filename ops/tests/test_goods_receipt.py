@@ -55,6 +55,7 @@ class GoodsReceiptTests(TestCase):
             'sort_order': receipt.lines.count() + 1,
             'raw_material': 'Brašno T-500',
             'manufacturer': 'Mlin',
+            'lot_number': 'LOT-2501',
             'quantity': '25 kg',
             'visual_check': GoodsReceiptLine.Check.OK,
             'product_safety': GoodsReceiptLine.Check.OK,

@@ -71,6 +71,7 @@ class ReceivingServiceTests(TestCase):
         data = {
             'raw_material': 'Brašno T-500',
             'manufacturer': 'Mlin',
+            'lot_number': 'LOT-2501',
             'quantity': '25 kg',
             'visual_check': GoodsReceiptLine.Check.OK,
             'product_safety': GoodsReceiptLine.Check.OK,
@@ -214,6 +215,7 @@ class ReceivingServiceTests(TestCase):
                 receipt,
                 raw_material='Brašno',
                 manufacturer='',
+                lot_number='LOT-1',
                 quantity='25 kg',
                 visual_check=GoodsReceiptLine.Check.OK,
                 product_safety=GoodsReceiptLine.Check.OK,

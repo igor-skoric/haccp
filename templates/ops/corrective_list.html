@@ -1,0 +1,75 @@
+{% extends 'base.html' %}
+
+{% block title %}Korektivne mere · HACCP{% endblock %}
+
+{% block content %}
+<section class="section">
+  <div class="wrap board-page alerts-page corrective-page">
+    {% url 'corrective_create' as corrective_create_url %}
+    {% if can_operate %}
+      {% include 'partials/_page_header.html' with title='Korektivne mere' action_url=corrective_create_url action_label='+ Nova korektivna mera' %}
+    {% else %}
+      {% include 'partials/_page_header.html' with title='Korektivne mere' %}
+    {% endif %}
+
+    <div class="stat-row summary-stats alerts-stats" aria-label="Pregled korektivnih mera">
+      <div class="stat {% if corrective_counts.open %}stat-bad{% endif %}">
+        <span class="stat-k">Otvorene</span>
+        <strong>{{ corrective_counts.open }}</strong>
+      </div>
+      <div class="stat {% if corrective_counts.executed %}stat-bad{% endif %}">
+        <span class="stat-k">Za proveru</span>
+        <strong>{{ corrective_counts.executed }}</strong>
+      </div>
+      <div class="stat">
+        <span class="stat-k">Zatvorene</span>
+        <strong>{{ corrective_counts.closed }}</strong>
+      </div>
+    </div>
+    {% if corrective_counts.draft %}
+      <p class="muted-inline board-note corrective-counts-note">
+        Otvorene: {{ corrective_counts.draft }} nacrta · {{ corrective_counts.open_only }} izdatih naloga.
+      </p>
+    {% endif %}
+
+    <nav class="filter-tabs alerts-tabs tabs-cols-3 corrective-tabs" aria-label="Filter korektivnih mera">
+      <a class="filter-tab alerts-tab{% if corrective_tab == 'open' %} is-on{% endif %}" href="{% url 'corrective_list' %}?tab=open">Otvorene</a>
+      <a class="filter-tab alerts-tab{% if corrective_tab == 'executed' %} is-on{% endif %}" href="{% url 'corrective_list' %}?tab=executed">Za proveru</a>
+      <a class="filter-tab alerts-tab{% if corrective_tab == 'closed' %} is-on{% endif %}" href="{% url 'corrective_list' %}?tab=closed">Istorija</a>
+    </nav>
+
+    {% if corrective_rows %}
+      <div class="alert-stack alert-stack-wide">
+        {% for row in corrective_rows %}
+          <a class="corrective-card" href="{% url 'corrective_detail' row.pk %}">
+            <div class="alert-top">
+              <strong>{% if row.number %}{{ row.number }}{% else %}Nacrt{% endif %}</strong>
+              <span class="pill {% if row.status == 'draft' %}pill-muted{% elif row.status == 'closed' %}pill-muted{% else %}pill-wait{% endif %}">
+                {{ row.get_status_display }}
+              </span>
+            </div>
+            <span class="corrective-card-source">{{ row.get_source_type_display }}</span>
+            <span class="corrective-card-desc">{{ row.nonconformity_description|truncatechars:110 }}</span>
+            {% if row.due_at and row.status != 'closed' %}
+              <span class="alert-time">Rok {{ row.due_at|date:"d.m.Y. H:i" }}</span>
+            {% elif row.closed_at %}
+              <span class="alert-time">Zatvoreno {{ row.closed_at|date:"d.m.Y. H:i" }}</span>
+            {% else %}
+              <span class="alert-time">Uočeno {{ row.detected_at|date:"d.m.Y. H:i" }}</span>
+            {% endif %}
+          </a>
+        {% endfor %}
+      </div>
+      {% include 'partials/_pager.html' with page_obj=page_obj tab='closed' %}
+    {% else %}
+      {% if corrective_tab == 'executed' %}
+        {% include 'partials/_empty_state.html' with message='Nema mera za proveru.' %}
+      {% elif corrective_tab == 'closed' %}
+        {% include 'partials/_empty_state.html' with message='Još nema zatvorenih naloga.' %}
+      {% else %}
+        {% include 'partials/_empty_state.html' with message='Nema otvorenih korektivnih mera.' %}
+      {% endif %}
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

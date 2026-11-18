@@ -4,75 +4,90 @@
 
 {% block content %}
 <section class="section">
-  <div class="wrap">
-    <h1>Temperature</h1>
-    <p class="lede">
-      OB-10 · danas {{ measured_today }}/{{ spots_total }} merenja · granica {{ min_c }}–{{ max_c }} °C
-    </p>
+  <div class="wrap board-page temps-page">
+    {% include 'partials/_page_header.html' with title='Temperature' %}
 
-    <div class="block-head">
-      <h2>Novo merenje</h2>
-    </div>
-    <form method="post" class="stack-form settings-detail" novalidate>
-      {% csrf_token %}
-      {% for field in form %}
-        <div class="form-row{% if field.name == 'value_c' %} form-row-half{% endif %}">
-          <label for="{{ field.id_for_label }}">{{ field.label }}</label>
-          {{ field }}
-          {{ field.errors }}
+    <div class="stat-row summary-stats temps-stats" aria-label="Pregled mernih pozicija">
+      {% for item in temp_summary %}
+        <div class="stat {% if item.key == 'alarm' and item.count %}stat-bad{% elif item.key == 'missing' and item.count %}stat-warn{% endif %}">
+          <span class="stat-k">{{ item.label }}</span>
+          <strong>{{ item.count }}</strong>
         </div>
       {% endfor %}
-      <button class="button settings-save" type="submit">Sačuvaj merenje</button>
-    </form>
-
-    <div class="vitrine-groups">
-      {% regroup sensors by vitrine as groups %}
-      {% for group in groups %}
-        <section class="vitrine-block">
-          <h2>{{ group.grouper }}</h2>
-          <div class="temp-grid">
-            {% for s in group.list %}
-              <article class="temp-card temp-{{ s.status }}">
-                <span class="temp-place">Merna tačka</span>
-                {% if s.temp != None %}
-                  <strong class="temp-value">{{ s.temp }}<small>{{ s.unit }}</small></strong>
-                {% else %}
-                  <strong class="temp-value temp-missing">—</strong>
-                {% endif %}
-                <span class="temp-label">{{ s.label }}</span>
-                <span class="temp-range">Granica {{ s.min_c }}–{{ s.max_c }} °C</span>
-                {% if s.updated %}
-                  <span class="temp-ago">ažurirano {{ s.updated|date:"H:i" }}</span>
-                {% else %}
-                  <span class="temp-ago">nema današnjeg merenja</span>
-                {% endif %}
-              </article>
-            {% endfor %}
+    </div>
+    <details class="temps-manual" id="rucni-unos"{% if manual_form_open %} open{% endif %}>
+      <summary class="temps-manual-summary">
+        <span class="temps-manual-copy">
+          <strong>Ručna evidencija</strong>
+          <span>Danas popunjeno {{ measured_today }}/{{ spots_total }}</span>
+        </span>
+        <span class="temps-manual-cta">+ Unesi merenje</span>
+      </summary>
+      <form method="post" class="stack-form temps-manual-form" novalidate>
+        {% csrf_token %}
+        {% for field in form %}
+          <div class="form-row{% if field.name == 'value_c' %} form-row-half{% endif %}">
+            <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+            {{ field }}
+            {% if field.help_text %}<p class="muted-inline">{{ field.help_text }}</p>{% endif %}
+            {{ field.errors }}
           </div>
-        </section>
-      {% empty %}
-        <p class="lede">Nema mernih tačaka.</p>
-      {% endfor %}
+        {% endfor %}
+        <button class="button settings-save" type="submit">Sačuvaj merenje</button>
+      </form>
+    </details>
+
+    {% if show_humidity_tab %}
+      <nav class="filter-tabs temps-tabs tabs-cols-2" aria-label="Filter parametra">
+        <a class="filter-tab temps-tab{% if temp_parameter == 'temperature' %} is-on{% endif %}" href="{% url 'temperatures' %}?parameter=temperature">Temperatura</a>
+        <a class="filter-tab temps-tab{% if temp_parameter == 'humidity' %} is-on{% endif %}" href="{% url 'temperatures' %}?parameter=humidity">Vlažnost</a>
+      </nav>
+    {% endif %}
+
+    <div class="block-head temps-spots-head">
+      <h2>Merne pozicije</h2>
+      <span class="muted-inline">{{ temp_counts.total }}</span>
     </div>
 
-    {% if history %}
-      <div class="block-head">
-        <h2>Istorija</h2>
-        <span class="muted-inline">{{ history_label }}</span>
-      </div>
-      <div class="spark-panel">
-        <div class="spark-bars" aria-hidden="true">
-          {% for p in history %}
-            <div class="spark-col">
-              <div class="spark-bar {% if p.hot %}is-hot{% endif %}" style="height: {{ p.bar }}%"></div>
-              <span>{{ p.temp }}</span>
-            </div>
-          {% endfor %}
-        </div>
-        <p class="spark-note">Crveno = van granica {{ min_c }}–{{ max_c }} °C.</p>
+    {% if temp_cards %}
+      <div class="temps-spot-list">
+        {% for card in temp_cards %}
+          <div class="temps-spot-item">
+            <a class="temps-spot temp-{{ card.status }}" href="{{ card.history_url }}">
+              <div class="temps-spot-top">
+                <strong class="temps-spot-name">{{ card.name }}</strong>
+                <span class="temps-spot-status">{{ card.status_label }}</span>
+              </div>
+
+              <div class="temps-spot-value-row">
+                {% if card.value_label %}
+                  <strong class="temps-spot-value">{{ card.value_label }}<small>{{ card.unit }}</small></strong>
+                {% else %}
+                  <strong class="temps-spot-value is-empty">—</strong>
+                {% endif %}
+                <span class="temps-spot-range">{{ card.range_label }}</span>
+              </div>
+
+              <div class="temps-spot-meta">
+                {% if card.measured_at %}
+                  <span>{{ card.source_label }} · {{ card.measured_at|date:"d.m. H:i" }}</span>
+                {% else %}
+                  <span>{{ card.status_label }}</span>
+                {% endif %}
+              </div>
+            </a>
+            {% if card.episode_url %}
+              <a class="temps-spot-link is-alarm" href="{{ card.episode_url }}">Alarmni incident</a>
+            {% endif %}
+          </div>
+        {% endfor %}
       </div>
     {% else %}
-      <p class="lede">Još nema upisanih merenja. Unesi prvu temperaturu iznad.</p>
+      {% if temp_parameter == 'humidity' %}
+        {% include 'partials/_empty_state.html' with message='Još nema podataka o vlažnosti za ovaj objekat.' %}
+      {% else %}
+        {% include 'partials/_empty_state.html' with message='Nema mernih pozicija.' %}
+      {% endif %}
     {% endif %}
   </div>
 </section>

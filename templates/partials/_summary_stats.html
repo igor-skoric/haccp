@@ -1,0 +1,9 @@
+{# items: list of {label, value, tone?} tone in bad|warn|'' ; extra_class for legacy test hooks #}
+<div class="stat-row summary-stats{% if extra_class %} {{ extra_class }}{% endif %}"{% if aria_label %} aria-label="{{ aria_label }}"{% endif %}>
+  {% for item in items %}
+    <div class="stat{% if item.tone == 'bad' %} stat-bad{% elif item.tone == 'warn' %} stat-warn{% endif %}">
+      <span class="stat-k">{{ item.label }}</span>
+      <strong>{{ item.value }}</strong>
+    </div>
+  {% endfor %}
+</div>

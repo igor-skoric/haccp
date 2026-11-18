@@ -6,6 +6,7 @@ from accounts.models import User
 from ops.hygiene import seed_lines
 from ops.models import HygieneCheck, TaskOccurrence
 from ops.scheduling import assign_organization_tasks
+from ops.temperatures import ensure_cold_spots, record_temperature
 from organizations.models import Industry, Organization
 
 
@@ -45,11 +46,12 @@ class HygieneAccessTests(TestCase):
             organization_task__definition__code='t1',
             status=TaskOccurrence.Status.OPEN,
         )
-        response = self.client.post(reverse('task_done', args=[occurrence.pk]), {'next': 'today'})
-        self.assertEqual(response.status_code, 302)
+        moment = timezone.now()
+        for spot in ensure_cold_spots(self.org_a):
+            record_temperature(self.org_a, self.staff_a, spot, '4.0', when=moment)
         occurrence.refresh_from_db()
         self.assertEqual(occurrence.done_by, self.staff_a)
-        self.assertIsNotNone(occurrence.done_at)
+        self.assertEqual(occurrence.done_at, moment)
         first_at = occurrence.done_at
 
         self.client.force_login(self.owner_a)

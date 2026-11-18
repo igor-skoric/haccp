@@ -5,6 +5,8 @@ from django.urls import reverse
 BACK_CHOICES = frozenset({
     'today',
     'tasks',
+    'tasks_done',
+    'tasks_missed',
     'hygiene_list',
     'receiving_list',
     'receiving_open',
@@ -20,6 +22,12 @@ def parse_back(request, default='today'):
 
 def back_url(from_key, default='today'):
     key = from_key if from_key in BACK_CHOICES else default
+    if key == 'tasks':
+        return reverse('tasks') + '?tab=active'
+    if key == 'tasks_done':
+        return reverse('tasks') + '?tab=done'
+    if key == 'tasks_missed':
+        return reverse('tasks') + '?tab=missed'
     return reverse(key)
 
 

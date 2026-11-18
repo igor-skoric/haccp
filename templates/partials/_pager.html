@@ -1,0 +1,12 @@
+{# page_obj required; tab query value optional via tab #}
+{% if page_obj and page_obj.paginator.num_pages > 1 %}
+  <nav class="tasks-pager" aria-label="Stranice">
+    {% if page_obj.has_previous %}
+      <a class="button button-ghost" href="?{% if tab %}tab={{ tab }}&{% endif %}page={{ page_obj.previous_page_number }}">Prethodna</a>
+    {% endif %}
+    <span class="muted-inline">{{ page_obj.number }} / {{ page_obj.paginator.num_pages }}</span>
+    {% if page_obj.has_next %}
+      <a class="button button-ghost" href="?{% if tab %}tab={{ tab }}&{% endif %}page={{ page_obj.next_page_number }}">Sledeća</a>
+    {% endif %}
+  </nav>
+{% endif %}

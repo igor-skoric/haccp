@@ -1,0 +1,18 @@
+<a class="alert-card alert-{{ card.level }} episode-card{% if card.level == 'info' %} is-closed{% endif %}" href="{% url 'alarm_episode_detail' card.id %}">
+  <div class="alert-top">
+    <strong>{{ card.spot_name }}</strong>
+    <span class="pill {% if card.level == 'critical' %}pill-wait{% elif card.level == 'warn' %}pill-wait{% else %}pill-muted{% endif %}">{{ card.tech_status }}</span>
+  </div>
+  <span class="episode-card-meta">{{ card.source_label|default:"Automatski senzor" }} · {{ card.parameter_label }} · {{ card.type_label }}</span>
+  {% if card.show_values and card.last_value != None %}
+    <span class="episode-value">{{ card.last_value }} {{ card.unit }}</span>
+  {% elif not card.show_values %}
+    <span class="episode-value">Bez numeričke vrednosti</span>
+  {% endif %}
+  <span class="alert-time">{{ card.started_at|date:"d.m. H:i" }} · {{ card.duration }}</span>
+  <span class="episode-flags">
+    {% if card.acknowledged %}Potvrđen{% else %}Nije potvrđen{% endif %}
+    ·
+    {% if card.has_reaction %}Reakcija{% else %}Bez reakcije{% endif %}
+  </span>
+</a>

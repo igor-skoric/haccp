@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import DocumentTemplate, InspectionRecord
+from .models import DocumentTemplate, InspectionRecord, OrganizationGeneralDocument
 
 
 @admin.register(DocumentTemplate)
@@ -23,3 +23,11 @@ class InspectionRecordAdmin(admin.ModelAdmin):
         'completed_at',
         'completed_by',
     )
+
+
+@admin.register(OrganizationGeneralDocument)
+class OrganizationGeneralDocumentAdmin(admin.ModelAdmin):
+    list_display = ('organization', 'slot', 'title', 'original_name', 'uploaded_at')
+    list_filter = ('slot',)
+    search_fields = ('organization__name', 'title', 'original_name')
+    readonly_fields = ('uploaded_at',)

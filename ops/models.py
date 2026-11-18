@@ -1,5 +1,6 @@
 from django.conf import settings
 from django.core.exceptions import ValidationError
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.utils import timezone
 
@@ -494,6 +495,140 @@ class TaskOccurrence(models.Model):
         return super().save(*args, **kwargs)
 
 
+class TaskMissedHandling(models.Model):
+    """Obrada propuštene pojave — ne menja TaskOccurrence.status (ostaje MISSED).
+
+    Stanja: bez objašnjenja (nema reda) → explained (čeka pregled) → reviewed.
+    „Razmotreno“ nije isto što i izvršenje.
+    """
+
+    occurrence = models.OneToOneField(
+        TaskOccurrence,
+        on_delete=models.CASCADE,
+        related_name='missed_handling',
+    )
+    organization = models.ForeignKey(
+        'organizations.Organization',
+        on_delete=models.CASCADE,
+        related_name='task_missed_handlings',
+    )
+    reason = models.TextField('razlog propuštanja')
+    follow_up = models.TextField('naknadno preduzeto', blank=True)
+    explained_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name='task_missed_explanations',
+    )
+    explained_at = models.DateTimeField('evidentirano')
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name='task_missed_reviews',
+    )
+    reviewed_at = models.DateTimeField('pregledano', null=True, blank=True)
+    review_note = models.TextField('napomena pregleda', blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'obrada propusta'
+        verbose_name_plural = 'obrade propusta'
+        indexes = [
+            models.Index(
+                fields=['organization', 'explained_at'],
+                name='missedhdl_org_explained',
+            ),
+        ]
+
+    def __str__(self):
+        return f'Propust #{self.occurrence_id}'
+
+    @property
+    def is_reviewed(self):
+        return self.reviewed_at is not None and self.reviewed_by_id is not None
+
+    @property
+    def handling_status(self):
+        if self.is_reviewed:
+            return 'reviewed'
+        return 'explained'
+
+    def clean(self):
+        super().clean()
+        errors = {}
+        if self.occurrence_id and self.organization_id:
+            if self.occurrence.organization_id != self.organization_id:
+                errors['organization'] = 'Obrada mora pripadati objektu pojave.'
+        if self.occurrence_id and self.occurrence.status != TaskOccurrence.Status.MISSED:
+            errors['occurrence'] = 'Obrada važi samo za propuštenu pojavu.'
+        if not (self.reason or '').strip():
+            errors['reason'] = 'Upiši razlog propuštanja.'
+        if self.reviewed_at and self.reviewed_by_id is None:
+            errors['reviewed_by'] = 'Pregled mora imati odgovorno lice.'
+        if self.reviewed_by_id and self.reviewed_at is None:
+            errors['reviewed_at'] = 'Pregled mora imati vreme.'
+        if errors:
+            raise ValidationError(errors)
+
+    def save(self, *args, **kwargs):
+        if not kwargs.get('raw'):
+            self.full_clean()
+        return super().save(*args, **kwargs)
+
+
+class TaskMissedEvent(models.Model):
+    """Append-only audit događaja obrade propusta."""
+
+    class EventType(models.TextChoices):
+        EXPLAINED = 'explained', 'Objašnjenje'
+        UPDATED = 'updated', 'Izmena objašnjenja'
+        REVIEWED = 'reviewed', 'Pregled'
+
+    handling = models.ForeignKey(
+        TaskMissedHandling,
+        on_delete=models.CASCADE,
+        related_name='events',
+    )
+    occurrence = models.ForeignKey(
+        TaskOccurrence,
+        on_delete=models.CASCADE,
+        related_name='missed_events',
+    )
+    organization = models.ForeignKey(
+        'organizations.Organization',
+        on_delete=models.CASCADE,
+        related_name='task_missed_events',
+    )
+    event_type = models.CharField(max_length=16, choices=EventType.choices)
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name='task_missed_events',
+    )
+    at = models.DateTimeField(auto_now_add=True)
+    payload = models.JSONField('podaci', blank=True, default=dict)
+
+    class Meta:
+        ordering = ['at', 'id']
+        verbose_name = 'događaj propusta'
+        verbose_name_plural = 'događaji propusta'
+
+    def __str__(self):
+        return f'{self.get_event_type_display()} · propust #{self.occurrence_id}'
+
+    def save(self, *args, **kwargs):
+        if self.pk and not kwargs.get('raw'):
+            raise ValidationError('Istorija obrade propusta se ne menja.')
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError('Istorija obrade propusta se ne briše.')
+
+
 class GoodsReceipt(models.Model):
     """Jedan list OB-15. Završetak i verifikacija su odvojene radnje.
 
@@ -714,6 +849,7 @@ class GoodsReceiptLine(models.Model):
     sort_order = models.PositiveSmallIntegerField('redosled', default=0)
     raw_material = models.CharField('sirovina', max_length=200, blank=True)
     manufacturer = models.CharField('proizvođač', max_length=200, blank=True)
+    lot_number = models.CharField('LOT broj', max_length=120, blank=True)
     quantity = models.CharField('količina', max_length=80, blank=True)
     visual_check = models.CharField(
         'vizuelna kontrola',
@@ -751,6 +887,7 @@ class GoodsReceiptLine(models.Model):
         return bool(
             (self.raw_material or '').strip()
             and (self.manufacturer or '').strip()
+            and (self.lot_number or '').strip()
             and (self.quantity or '').strip()
             and self.visual_check in (self.Check.OK, self.Check.NOT_OK)
             and self.product_safety in (self.Check.OK, self.Check.NOT_OK)
@@ -786,7 +923,7 @@ class GoodsReceiptLine(models.Model):
 
 
 class ColdSpot(models.Model):
-    """Merna tačka za ručni unos temperature (OB-10). Kasnije može vezati IoT senzor."""
+    """Merna pozicija (OB-10). Ručni unos sada; IoT sonda kasnije."""
 
     organization = models.ForeignKey(
         'organizations.Organization',
@@ -797,6 +934,43 @@ class ColdSpot(models.Model):
     label = models.CharField('mesto', max_length=80)
     sort_order = models.PositiveSmallIntegerField(default=0)
     is_active = models.BooleanField(default=True)
+    # None = koristi OrganizationSettings.temp_min_c / temp_max_c
+    temp_min_c = models.DecimalField(
+        'donja granica (°C)',
+        max_digits=5,
+        decimal_places=1,
+        null=True,
+        blank=True,
+    )
+    temp_max_c = models.DecimalField(
+        'gornja granica (°C)',
+        max_digits=5,
+        decimal_places=1,
+        null=True,
+        blank=True,
+    )
+    # Priprema za budući AlarmEpisode / IoT — ne aktivira offline alarme dok je monitoring_enabled=False
+    monitoring_enabled = models.BooleanField('automatski monitoring', default=False)
+    expected_interval_minutes = models.PositiveSmallIntegerField(
+        'očekivani interval merenja (min)',
+        default=5,
+        validators=[MinValueValidator(1), MaxValueValidator(180)],
+    )
+    alarm_tolerance_minutes = models.PositiveSmallIntegerField(
+        'tolerancija odstupanja pre alarma (min)',
+        default=10,
+        validators=[MinValueValidator(0), MaxValueValidator(180)],
+    )
+    recovery_good_readings = models.PositiveSmallIntegerField(
+        'uzastopna dobra merenja za oporavak',
+        default=2,
+        validators=[MinValueValidator(1), MaxValueValidator(20)],
+    )
+    missing_reading_threshold_minutes = models.PositiveSmallIntegerField(
+        'prag nedostajućih očitavanja (min)',
+        default=15,
+        validators=[MinValueValidator(1), MaxValueValidator(180)],
+    )
 
     class Meta:
         ordering = ['sort_order', 'id']
@@ -807,13 +981,86 @@ class ColdSpot(models.Model):
                 fields=['organization', 'group_name', 'label'],
                 name='uniq_cold_spot_place',
             ),
+            models.CheckConstraint(
+                name='coldspot_limits_both_or_neither',
+                condition=(
+                    models.Q(temp_min_c__isnull=True, temp_max_c__isnull=True)
+                    | models.Q(temp_min_c__isnull=False, temp_max_c__isnull=False)
+                ),
+            ),
+            models.CheckConstraint(
+                name='coldspot_min_lt_max',
+                condition=(
+                    models.Q(temp_min_c__isnull=True)
+                    | models.Q(temp_max_c__isnull=True)
+                    | models.Q(temp_min_c__lt=models.F('temp_max_c'))
+                ),
+            ),
         ]
 
     def __str__(self):
         return f'{self.group_name} · {self.label}'
 
+    def clean(self):
+        super().clean()
+        errors = {}
+        if (self.temp_min_c is None) ^ (self.temp_max_c is None):
+            errors['temp_max_c'] = 'Upiši obe granice ili ostavi prazno za podrazumevane.'
+        elif self.temp_min_c is not None and self.temp_max_c is not None:
+            if self.temp_min_c >= self.temp_max_c:
+                errors['temp_max_c'] = 'Gornja granica mora biti viša od donje.'
+        if errors:
+            raise ValidationError(errors)
+
+
+class ColdSpotThresholdAudit(models.Model):
+    """Sledljivost promene temperaturnih pragova merne pozicije."""
+
+    organization = models.ForeignKey(
+        'organizations.Organization',
+        on_delete=models.CASCADE,
+        related_name='cold_spot_threshold_audits',
+    )
+    cold_spot = models.ForeignKey(
+        ColdSpot,
+        on_delete=models.CASCADE,
+        related_name='threshold_audits',
+    )
+    old_min_c = models.DecimalField(max_digits=5, decimal_places=1, null=True, blank=True)
+    old_max_c = models.DecimalField(max_digits=5, decimal_places=1, null=True, blank=True)
+    new_min_c = models.DecimalField(max_digits=5, decimal_places=1, null=True, blank=True)
+    new_max_c = models.DecimalField(max_digits=5, decimal_places=1, null=True, blank=True)
+    changed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name='cold_spot_threshold_audits',
+    )
+    changed_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-changed_at', '-id']
+        verbose_name = 'izmena granica merne tačke'
+        verbose_name_plural = 'izmene granica mernih tačaka'
+
+    def __str__(self):
+        return f'{self.cold_spot} · {self.changed_at}'
+
 
 class TemperatureReading(models.Model):
+    class Source(models.TextChoices):
+        MANUAL = 'manual', 'Ručno'
+        SENSOR = 'sensor', 'Senzor'
+
+    class ManualContext(models.TextChoices):
+        """Kontekst rezervnog / redovnog ručnog unosa — ne menja work_date."""
+
+        REGULAR = '', 'Redovna evidencija'
+        SENSOR_OUTAGE = 'sensor_outage', 'Kvar / nestanak senzora'
+        POWER_OUTAGE = 'power_outage', 'Prekid napajanja'
+        COMMUNICATION = 'communication', 'Prekid komunikacije'
+        VERIFICATION = 'verification', 'Provera sumnjive vrednosti'
+        OTHER = 'other', 'Drugo'
+
     organization = models.ForeignKey(
         'organizations.Organization',
         on_delete=models.CASCADE,
@@ -829,12 +1076,44 @@ class TemperatureReading(models.Model):
     min_c = models.DecimalField('min °C', max_digits=5, decimal_places=1)
     max_c = models.DecimalField('max °C', max_digits=5, decimal_places=1)
     is_within_limits = models.BooleanField('u granicama')
+    source = models.CharField(
+        'izvor merenja',
+        max_length=16,
+        choices=Source.choices,
+        default=Source.MANUAL,
+        help_text='Ručni unos ostaje regularan način za objekte bez senzora.',
+    )
+    manual_context = models.CharField(
+        'kontekst ručnog unosa',
+        max_length=32,
+        blank=True,
+        choices=ManualContext.choices,
+        default='',
+        help_text=(
+            'Prazno = redovna evidencija. Popunjeno = rezervni unos '
+            '(kvar, napajanje, komunikacija, provera). Ne zatvara AlarmEpisode.'
+        ),
+    )
     recorded_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
         related_name='temperature_readings',
     )
-    recorded_at = models.DateTimeField('upisano')
+    recorded_at = models.DateTimeField(
+        'upisano',
+        help_text=(
+            'Stvarno vreme unosa. work_date i t1 i dalje slede ovaj trenutak.'
+        ),
+    )
+    measured_at = models.DateTimeField(
+        'vreme merenja',
+        null=True,
+        blank=True,
+        help_text=(
+            'Opciono vreme merenja (npr. backdated). Ako je prazno, alarmni tok '
+            'koristi recorded_at. Ne menja work_date ni t1.'
+        ),
+    )
     corrective_action = models.TextField('korektivna mera', blank=True)
     corrective_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -861,6 +1140,11 @@ class TemperatureReading(models.Model):
 
     @property
     def alert_open(self):
+        """True dok odstupanje još nema evidentiranu reakciju.
+
+        Reakcija nije dokaz oporavka — to se vidi tek novim merenjem u granicama
+        (vidi open_alerts). Ovo polje ostaje usko: „čeka reakciju“.
+        """
         return not self.is_within_limits and not (self.corrective_action or '').strip()
 
     def clean(self):
@@ -896,6 +1180,702 @@ class TemperatureReading(models.Model):
                 self.is_within_limits = self.min_c <= self.value_c <= self.max_c
             self.full_clean()
         return super().save(*args, **kwargs)
+
+
+class MeasurementParameter(models.TextChoices):
+    """Merni parametar na poziciji (ColdSpot). Uređaj/senzor mapira se spolja."""
+
+    TEMPERATURE = 'temperature', 'Temperatura'
+    HUMIDITY = 'humidity', 'Relativna vlažnost'
+
+
+class AlarmEpisode(models.Model):
+    """
+    Jedna neprekinuta neusaglašenost (po poziciji + parametru + izvoru).
+
+    Tehničko stanje: recovered_at (null = otvoreno; set = oporavljeno).
+    Kandidat vs potvrđen alarm: triggered_at (null = ispod tolerancije).
+    Potvrda zaposlenog: acknowledged_at (odvojeno).
+    Reakcija: reacted_at + AlarmEpisodeReaction istorija (odvojeno).
+
+    source=manual i source=sensor su odvojeni tokovi: ručno ne zatvara senzorsku
+    epizodu i obrnuto. Jedna aktivna epizoda po (org, spot, parameter, source).
+    """
+
+    class Type(models.TextChoices):
+        TEMP_HIGH = 'temp_high', 'Temperatura iznad granice'
+        TEMP_LOW = 'temp_low', 'Temperatura ispod granice'
+        HUMIDITY_HIGH = 'humidity_high', 'Vlažnost iznad granice'
+        HUMIDITY_LOW = 'humidity_low', 'Vlažnost ispod granice'
+        OFFLINE = 'offline', 'Nedostaje očitavanje'
+        SENSOR_FAULT = 'sensor_fault', 'Kvar senzora'
+
+    class Source(models.TextChoices):
+        SENSOR = 'sensor', 'Automatski senzor'
+        MANUAL = 'manual', 'Ručno OB-10'
+
+    organization = models.ForeignKey(
+        'organizations.Organization',
+        on_delete=models.CASCADE,
+        related_name='alarm_episodes',
+    )
+    cold_spot = models.ForeignKey(
+        ColdSpot,
+        on_delete=models.PROTECT,
+        related_name='alarm_episodes',
+    )
+    parameter = models.CharField(
+        'parametar',
+        max_length=32,
+        choices=MeasurementParameter.choices,
+        default=MeasurementParameter.TEMPERATURE,
+    )
+    source = models.CharField(
+        'izvor',
+        max_length=16,
+        choices=Source.choices,
+        default=Source.SENSOR,
+        help_text='Ručni i senzorski incidenti teku odvojeno na istoj poziciji.',
+    )
+    type = models.CharField(max_length=32, choices=Type.choices)
+    started_at = models.DateTimeField('početak odstupanja')
+    triggered_at = models.DateTimeField(
+        'aktiviran alarm',
+        null=True,
+        blank=True,
+        help_text='Kada je ispunjena tolerancija; null = kratkotrajni kandidat.',
+    )
+    recovered_at = models.DateTimeField('oporavak', null=True, blank=True)
+    # Vrednosti su u jedinici parametra (°C ili %RH) — imena *_c zadržana radi kompatibilnosti.
+    min_c_seen = models.DecimalField(
+        'min svih očitavanja',
+        max_digits=6,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        help_text='Minimum svih očitavanja tokom epizode (uključujući oporavak).',
+    )
+    max_c_seen = models.DecimalField(
+        'max svih očitavanja',
+        max_digits=6,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        help_text='Maksimum svih očitavanja tokom epizode (uključujući oporavak).',
+    )
+    min_violation_c = models.DecimalField(
+        'min odstupanja',
+        max_digits=6,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        help_text='Minimum samo odstupajućih očitavanja.',
+    )
+    max_violation_c = models.DecimalField(
+        'max odstupanja',
+        max_digits=6,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        help_text='Maksimum samo odstupajućih očitavanja.',
+    )
+    last_value_c = models.DecimalField(max_digits=6, decimal_places=2, null=True, blank=True)
+    recovery_value_c = models.DecimalField(
+        'vrednost pri oporavku',
+        max_digits=6,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        help_text='Vrednost očitavanja kojim je potvrđen oporavak.',
+    )
+    last_reading_at = models.DateTimeField(null=True, blank=True)
+    violating_reading_count = models.PositiveIntegerField(default=0)
+    snapshot_min_c = models.DecimalField(max_digits=5, decimal_places=1)
+    snapshot_max_c = models.DecimalField(max_digits=5, decimal_places=1)
+    consecutive_good_count = models.PositiveSmallIntegerField(default=0)
+    acknowledged_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name='alarm_episodes_acknowledged',
+    )
+    acknowledged_at = models.DateTimeField(null=True, blank=True)
+    reaction_note = models.TextField(blank=True)
+    reacted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name='alarm_episodes_reacted',
+    )
+    reacted_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-started_at', '-id']
+        verbose_name = 'alarmna epizoda'
+        verbose_name_plural = 'alarmne epizode'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['organization', 'cold_spot', 'parameter', 'source'],
+                condition=models.Q(recovered_at__isnull=True),
+                name='uniq_open_alarm_episode_source',
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=['organization', 'cold_spot', 'parameter', 'recovered_at'],
+                name='alarmeep_org_spot_param',
+            ),
+            models.Index(
+                fields=['organization', 'triggered_at', 'recovered_at'],
+                name='alarmeep_org_trigger',
+            ),
+            models.Index(
+                fields=['organization', 'source', 'recovered_at'],
+                name='alarmeep_org_source',
+            ),
+        ]
+
+    def __str__(self):
+        return f'{self.cold_spot} · {self.get_type_display()}'
+
+    @property
+    def is_open(self):
+        return self.recovered_at is None
+
+    @property
+    def is_candidate(self):
+        return self.recovered_at is None and self.triggered_at is None
+
+    @property
+    def is_active_alarm(self):
+        return self.recovered_at is None and self.triggered_at is not None
+
+    @property
+    def is_recovered(self):
+        return self.recovered_at is not None
+
+    @property
+    def is_acknowledged(self):
+        return self.acknowledged_at is not None
+
+    @property
+    def has_reaction(self):
+        return bool((self.reaction_note or '').strip()) or self.reacted_at is not None
+
+    def clean(self):
+        super().clean()
+        errors = {}
+        if self.cold_spot_id and self.organization_id:
+            if self.cold_spot.organization_id != self.organization_id:
+                errors['cold_spot'] = 'Merna pozicija mora pripadati objektu.'
+        if self.parameter == MeasurementParameter.TEMPERATURE:
+            if self.type not in (
+                self.Type.TEMP_HIGH,
+                self.Type.TEMP_LOW,
+                self.Type.OFFLINE,
+                self.Type.SENSOR_FAULT,
+            ):
+                errors['type'] = 'Tip alarma ne odgovara parametru temperature.'
+        elif self.parameter == MeasurementParameter.HUMIDITY:
+            if self.type not in (
+                self.Type.HUMIDITY_HIGH,
+                self.Type.HUMIDITY_LOW,
+                self.Type.OFFLINE,
+                self.Type.SENSOR_FAULT,
+            ):
+                errors['type'] = 'Tip alarma ne odgovara parametru vlažnosti.'
+        if errors:
+            raise ValidationError(errors)
+
+
+class AlarmEpisodeReaction(models.Model):
+    """Vremenski sled reakcija zaposlenog na alarmnu epizodu (ne OB-01)."""
+
+    episode = models.ForeignKey(
+        AlarmEpisode,
+        on_delete=models.CASCADE,
+        related_name='reactions',
+    )
+    note = models.TextField('reakcija')
+    reacted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name='alarm_episode_reactions',
+    )
+    reacted_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['reacted_at', 'id']
+        verbose_name = 'reakcija na alarm'
+        verbose_name_plural = 'reakcije na alarme'
+
+    def __str__(self):
+        return f'Reakcija · {self.episode_id} · {self.reacted_at}'
+
+
+class AlarmObservation(models.Model):
+    """
+    Idempotentni ledger očitavanja za obradu alarma.
+
+    Vremenska osnova: measured_at (vreme merenja), ne received_at i ne work_date.
+    IoT identifikatori su spoljni (centralni Device/Sensor/Measurement) — bez lokalnog dupliranja uređaja.
+    """
+
+    organization = models.ForeignKey(
+        'organizations.Organization',
+        on_delete=models.CASCADE,
+        related_name='alarm_observations',
+    )
+    cold_spot = models.ForeignKey(
+        ColdSpot,
+        on_delete=models.PROTECT,
+        related_name='alarm_observations',
+    )
+    parameter = models.CharField(
+        max_length=32,
+        choices=MeasurementParameter.choices,
+        default=MeasurementParameter.TEMPERATURE,
+    )
+    source = models.CharField(
+        'izvor',
+        max_length=16,
+        choices=AlarmEpisode.Source.choices,
+        default=AlarmEpisode.Source.SENSOR,
+    )
+    value = models.DecimalField(max_digits=6, decimal_places=2)
+    measured_at = models.DateTimeField('vreme merenja')
+    received_at = models.DateTimeField('vreme prijema', null=True, blank=True)
+    temperature_reading = models.OneToOneField(
+        TemperatureReading,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='alarm_observation',
+    )
+    external_device_id = models.CharField(max_length=64, blank=True)
+    external_sensor_id = models.CharField(max_length=64, blank=True)
+    external_measurement_id = models.CharField(max_length=64, blank=True)
+    episode = models.ForeignKey(
+        AlarmEpisode,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='observations',
+    )
+    applied = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['measured_at', 'id']
+        verbose_name = 'očitavanje za alarm'
+        verbose_name_plural = 'očitavanja za alarme'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['organization', 'external_measurement_id'],
+                condition=~models.Q(external_measurement_id=''),
+                name='uniq_alarm_obs_external_measurement',
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=['organization', 'cold_spot', 'parameter', 'measured_at'],
+                name='alarmobs_stream_time',
+            ),
+            models.Index(
+                fields=['organization', 'cold_spot', 'parameter', 'source', 'measured_at'],
+                name='alarmobs_stream_source',
+            ),
+        ]
+
+    def __str__(self):
+        return f'{self.cold_spot} · {self.parameter} · {self.value}'
+
+    def clean(self):
+        super().clean()
+        if self.cold_spot_id and self.organization_id:
+            if self.cold_spot.organization_id != self.organization_id:
+                raise ValidationError({'cold_spot': 'Merna pozicija mora pripadati objektu.'})
+        if self.temperature_reading_id and self.temperature_reading_id:
+            reading = self.temperature_reading
+            if reading.organization_id != self.organization_id:
+                raise ValidationError({'temperature_reading': 'Merenje ne pripada objektu.'})
+
+
+class CorrectiveAction(models.Model):
+    """Formalni nalog za korektivne mere (OB-01).
+
+    Etapa 1: model + DB ograničenja. Statusne tranzicije, numeracija i
+    idempotentno otvaranje iz incidenta pripadaju budućem servisnom sloju.
+
+    Tehnički oporavak temperature / recovered_at nije dokaz bezbednosti hrane
+    i ne zatvara ovaj zapis.
+    """
+
+    class Status(models.TextChoices):
+        DRAFT = 'draft', 'Nacrt'
+        OPEN = 'open', 'Otvoreno'
+        EXECUTED = 'executed', 'Sprovedeno'
+        CLOSED = 'closed', 'Zatvoreno'
+
+    class SourceType(models.TextChoices):
+        ALARM_EPISODE = 'alarm_episode', 'Alarm'
+        TEMPERATURE_READING = 'temperature_reading', 'OB-10'
+        HYGIENE_CHECK = 'hygiene_check', 'OB-11'
+        GOODS_RECEIPT = 'goods_receipt', 'OB-15'
+        MANUAL = 'manual', 'Ručni unos'
+
+    class VerificationResult(models.TextChoices):
+        PASSED = 'passed', 'Uspešna'
+        FAILED = 'failed', 'Neuspešna'
+
+    ACTIVE_STATUSES = (Status.DRAFT, Status.OPEN, Status.EXECUTED)
+
+    organization = models.ForeignKey(
+        'organizations.Organization',
+        on_delete=models.CASCADE,
+        related_name='corrective_actions',
+        verbose_name='objekat',
+    )
+    number = models.CharField(
+        'broj naloga',
+        max_length=32,
+        blank=True,
+        help_text='Godišnji broj, npr. 2026-001. Prazan dok je nacrt bez izdatog broja.',
+    )
+    number_year = models.PositiveIntegerField(
+        'godina naloga',
+        null=True,
+        blank=True,
+        help_text='Kalendarska godina broja; popunjava se zajedno sa number.',
+    )
+    status = models.CharField(
+        max_length=16,
+        choices=Status.choices,
+        default=Status.DRAFT,
+    )
+    detected_at = models.DateTimeField('uočavanje')
+    source_type = models.CharField(
+        'izvor problema',
+        max_length=32,
+        choices=SourceType.choices,
+    )
+    alarm_episode = models.ForeignKey(
+        AlarmEpisode,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name='corrective_actions',
+    )
+    temperature_reading = models.ForeignKey(
+        TemperatureReading,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name='corrective_actions',
+    )
+    hygiene_check = models.ForeignKey(
+        HygieneCheck,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name='corrective_actions',
+    )
+    goods_receipt = models.ForeignKey(
+        GoodsReceipt,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name='corrective_actions',
+    )
+    nonconformity_description = models.TextField('opis neusaglašenosti')
+    food_impact_assessment = models.TextField(
+        'procena uticaja na bezbednost hrane',
+        blank=True,
+    )
+    immediate_actions = models.TextField('odmah preduzete radnje', blank=True)
+    planned_action = models.TextField('planirana korektivna mera', blank=True)
+    responsible_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name='corrective_actions_responsible',
+        verbose_name='odgovorno lice',
+    )
+    due_at = models.DateTimeField('rok', null=True, blank=True)
+    execution_note = models.TextField('opis izvršenja', blank=True)
+    executed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name='corrective_actions_executed',
+        verbose_name='izvršilac',
+    )
+    executed_at = models.DateTimeField('vreme izvršenja', null=True, blank=True)
+    verification_result = models.CharField(
+        'rezultat verifikacije',
+        max_length=16,
+        choices=VerificationResult.choices,
+        blank=True,
+    )
+    verification_note = models.TextField('napomena verifikacije', blank=True)
+    verified_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name='corrective_actions_verified',
+        verbose_name='verifikator',
+    )
+    verified_at = models.DateTimeField('datum verifikacije', null=True, blank=True)
+    closed_at = models.DateTimeField('datum zatvaranja', null=True, blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name='corrective_actions_created',
+        verbose_name='autor',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-detected_at', '-id']
+        verbose_name = 'korektivna mera (OB-01)'
+        verbose_name_plural = 'korektivne mere (OB-01)'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['organization', 'number'],
+                condition=~models.Q(number=''),
+                name='uniq_ob01_number_per_org',
+            ),
+            models.UniqueConstraint(
+                fields=['organization', 'alarm_episode'],
+                condition=(
+                    models.Q(alarm_episode__isnull=False)
+                    & models.Q(status__in=['draft', 'open', 'executed'])
+                ),
+                name='uniq_active_ob01_alarm_episode',
+            ),
+            models.UniqueConstraint(
+                fields=['organization', 'temperature_reading'],
+                condition=(
+                    models.Q(temperature_reading__isnull=False)
+                    & models.Q(status__in=['draft', 'open', 'executed'])
+                ),
+                name='uniq_active_ob01_temperature_reading',
+            ),
+            models.UniqueConstraint(
+                fields=['organization', 'hygiene_check'],
+                condition=(
+                    models.Q(hygiene_check__isnull=False)
+                    & models.Q(status__in=['draft', 'open', 'executed'])
+                ),
+                name='uniq_active_ob01_hygiene_check',
+            ),
+            models.UniqueConstraint(
+                fields=['organization', 'goods_receipt'],
+                condition=(
+                    models.Q(goods_receipt__isnull=False)
+                    & models.Q(status__in=['draft', 'open', 'executed'])
+                ),
+                name='uniq_active_ob01_goods_receipt',
+            ),
+            models.CheckConstraint(
+                name='ob01_source_matches_fks',
+                condition=(
+                    (
+                        models.Q(source_type='manual')
+                        & models.Q(alarm_episode__isnull=True)
+                        & models.Q(temperature_reading__isnull=True)
+                        & models.Q(hygiene_check__isnull=True)
+                        & models.Q(goods_receipt__isnull=True)
+                    )
+                    | (
+                        models.Q(source_type='alarm_episode')
+                        & models.Q(alarm_episode__isnull=False)
+                        & models.Q(temperature_reading__isnull=True)
+                        & models.Q(hygiene_check__isnull=True)
+                        & models.Q(goods_receipt__isnull=True)
+                    )
+                    | (
+                        models.Q(source_type='temperature_reading')
+                        & models.Q(temperature_reading__isnull=False)
+                        & models.Q(alarm_episode__isnull=True)
+                        & models.Q(hygiene_check__isnull=True)
+                        & models.Q(goods_receipt__isnull=True)
+                    )
+                    | (
+                        models.Q(source_type='hygiene_check')
+                        & models.Q(hygiene_check__isnull=False)
+                        & models.Q(alarm_episode__isnull=True)
+                        & models.Q(temperature_reading__isnull=True)
+                        & models.Q(goods_receipt__isnull=True)
+                    )
+                    | (
+                        models.Q(source_type='goods_receipt')
+                        & models.Q(goods_receipt__isnull=False)
+                        & models.Q(alarm_episode__isnull=True)
+                        & models.Q(temperature_reading__isnull=True)
+                        & models.Q(hygiene_check__isnull=True)
+                    )
+                ),
+            ),
+            models.CheckConstraint(
+                name='ob01_no_self_verification',
+                condition=(
+                    models.Q(verified_by__isnull=True)
+                    | models.Q(executed_by__isnull=True)
+                    | ~models.Q(executed_by=models.F('verified_by'))
+                ),
+            ),
+            models.CheckConstraint(
+                name='ob01_closed_requires_passed_verification',
+                condition=(
+                    ~models.Q(status='closed')
+                    | (
+                        models.Q(verification_result='passed')
+                        & models.Q(verified_by__isnull=False)
+                        & models.Q(verified_at__isnull=False)
+                        & models.Q(closed_at__isnull=False)
+                    )
+                ),
+            ),
+            models.CheckConstraint(
+                name='ob01_number_year_with_number',
+                condition=(
+                    (models.Q(number='') & models.Q(number_year__isnull=True))
+                    | (~models.Q(number='') & models.Q(number_year__isnull=False))
+                ),
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=['organization', 'status', 'detected_at'],
+                name='ob01_org_status_detected',
+            ),
+            models.Index(
+                fields=['organization', 'number_year'],
+                name='ob01_org_number_year',
+            ),
+        ]
+
+    def __str__(self):
+        label = self.number or f'nacrt-{self.pk or "?"}'
+        return f'OB-01 {label} · {self.get_status_display()}'
+
+    @property
+    def is_active(self):
+        return self.status in self.ACTIVE_STATUSES
+
+    @property
+    def primary_source(self):
+        if self.source_type == self.SourceType.ALARM_EPISODE:
+            return self.alarm_episode
+        if self.source_type == self.SourceType.TEMPERATURE_READING:
+            return self.temperature_reading
+        if self.source_type == self.SourceType.HYGIENE_CHECK:
+            return self.hygiene_check
+        if self.source_type == self.SourceType.GOODS_RECEIPT:
+            return self.goods_receipt
+        return None
+
+    def clean(self):
+        super().clean()
+        errors = {}
+        if self.source_type == self.SourceType.ALARM_EPISODE and self.alarm_episode_id:
+            if self.alarm_episode.organization_id != self.organization_id:
+                errors['alarm_episode'] = 'Alarmna epizoda mora pripadati objektu.'
+        if self.source_type == self.SourceType.TEMPERATURE_READING and self.temperature_reading_id:
+            if self.temperature_reading.organization_id != self.organization_id:
+                errors['temperature_reading'] = 'Merenje mora pripadati objektu.'
+        if self.source_type == self.SourceType.HYGIENE_CHECK and self.hygiene_check_id:
+            if self.hygiene_check.organization_id != self.organization_id:
+                errors['hygiene_check'] = 'Higijenska kontrola mora pripadati objektu.'
+        if self.source_type == self.SourceType.GOODS_RECEIPT and self.goods_receipt_id:
+            if self.goods_receipt.organization_id != self.organization_id:
+                errors['goods_receipt'] = 'Prijem mora pripadati objektu.'
+        if self.responsible_user_id and self.organization_id:
+            user = self.responsible_user
+            if user.organization_id not in (None, self.organization_id):
+                errors['responsible_user'] = 'Odgovorno lice mora pripadati objektu.'
+        if self.executed_by_id and self.verified_by_id and self.executed_by_id == self.verified_by_id:
+            errors['verified_by'] = 'Izvršilac ne može verifikovati sopstvenu meru.'
+        if self.verification_result == self.VerificationResult.FAILED and self.status == self.Status.CLOSED:
+            errors['status'] = 'Neuspešna verifikacija ne zatvara nalog.'
+        if self.status == self.Status.CLOSED:
+            if self.verification_result != self.VerificationResult.PASSED:
+                errors['verification_result'] = 'Zatvaranje zahteva uspešnu verifikaciju.'
+            if self.verified_by_id is None:
+                errors['verified_by'] = 'Zatvoren nalog mora imati verifikatora.'
+            if self.verified_at is None:
+                errors['verified_at'] = 'Zatvoren nalog mora imati vreme verifikacije.'
+            if self.closed_at is None:
+                errors['closed_at'] = 'Zatvoren nalog mora imati datum zatvaranja.'
+        if (self.number or '').strip() and self.number_year is None:
+            errors['number_year'] = 'Broj naloga zahteva godinu.'
+        if self.number_year is not None and not (self.number or '').strip():
+            errors['number'] = 'Godina naloga zahteva broj.'
+        if errors:
+            raise ValidationError(errors)
+
+    def save(self, *args, **kwargs):
+        if not kwargs.get('raw'):
+            self.full_clean()
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError('Korektivna mera se ne briše; zatvoreni zapisi ostaju sačuvani.')
+
+
+class CorrectiveActionEvent(models.Model):
+    """Append-only istorija događaja na OB-01 nalogu."""
+
+    class EventType(models.TextChoices):
+        CREATED = 'created', 'Kreiran'
+        OPENED = 'opened', 'Otvoren'
+        UPDATED = 'updated', 'Ažuriran'
+        EXECUTED = 'executed', 'Sproveden'
+        VERIFIED_PASSED = 'verified_passed', 'Verifikacija uspešna'
+        VERIFIED_FAILED = 'verified_failed', 'Verifikacija neuspešna'
+        CLOSED = 'closed', 'Zatvoren'
+        NOTE = 'note', 'Napomena'
+
+    corrective_action = models.ForeignKey(
+        CorrectiveAction,
+        on_delete=models.CASCADE,
+        related_name='events',
+    )
+    event_type = models.CharField(max_length=32, choices=EventType.choices)
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name='corrective_action_events',
+    )
+    at = models.DateTimeField(auto_now_add=True)
+    payload = models.JSONField('podaci o promeni', blank=True, default=dict)
+
+    class Meta:
+        ordering = ['at', 'id']
+        verbose_name = 'događaj korektivne mere'
+        verbose_name_plural = 'događaji korektivnih mera'
+
+    def __str__(self):
+        return f'{self.get_event_type_display()} · OB-01 #{self.corrective_action_id}'
+
+    def save(self, *args, **kwargs):
+        if self.pk and not kwargs.get('raw'):
+            raise ValidationError('Istorija događaja OB-01 se ne menja.')
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError('Istorija događaja OB-01 se ne briše.')
 
 
 def task_clock_date():

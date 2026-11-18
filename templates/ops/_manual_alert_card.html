@@ -1,0 +1,33 @@
+<article class="alert-card alert-{{ alert.level }} manual-alert-card{% if alert.phase == 'recovered' and alert.has_reaction %} is-closed{% elif alert.phase == 'awaiting_verification' %} is-awaiting{% endif %}">
+  <div class="alert-top">
+    <strong>{{ alert.spot_name }}</strong>
+    <span class="pill {% if alert.level == 'critical' or alert.level == 'warn' %}pill-wait{% else %}pill-muted{% endif %}">
+      {{ alert.board_status_label|default:alert.status_label }}
+    </span>
+  </div>
+  <span class="episode-card-meta">{{ alert.source_label }} · Legacy · Temperatura</span>
+  {% if alert.value_c != None %}
+    <span class="episode-value">{{ alert.value_c }} {{ alert.unit }}</span>
+  {% endif %}
+  <strong class="manual-alert-title">{{ alert.title }}</strong>
+  <span>{{ alert.detail }}</span>
+  <span class="alert-time">{{ alert.since|date:"d.m. H:i" }}</span>
+  <span class="episode-flags">
+    {% if alert.has_reaction %}Reakcija{% else %}Bez reakcije{% endif %}
+    ·
+    {% if alert.phase == 'recovered' %}Temperatura u granicama{% elif alert.phase == 'awaiting_verification' %}Čeka novo merenje{% else %}Temperatura van granica{% endif %}
+  </span>
+  {% if alert.phase == 'awaiting_verification' and alert.cold_spot_id %}
+    <a class="button button-ghost alert-btn-link" href="{% url 'temperature_spot_history' alert.cold_spot_id %}?period=24h&parameter=temperature&unos=1">Unesi novo merenje</a>
+  {% elif alert.can_correct and alert.reading_id %}
+    <form method="post" action="{% url 'temperature_corrective' alert.reading_id %}" class="stack-form">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="alerts">
+      <div class="form-row">
+        <label for="id_corrective_{{ alert.reading_id }}">Reakcija / korektivna mera</label>
+        <textarea class="input" name="corrective_action" id="id_corrective_{{ alert.reading_id }}" rows="2" required placeholder="Šta je urađeno? Novo merenje potvrđuje oporavak."></textarea>
+      </div>
+      <button type="submit" class="button">Sačuvaj reakciju</button>
+    </form>
+  {% endif %}
+</article>

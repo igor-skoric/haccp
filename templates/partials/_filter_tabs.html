@@ -1,0 +1,6 @@
+{# tabs: list of {href, label, is_on}; cols: 2|3|4; extra_class for legacy hooks #}
+<nav class="filter-tabs tabs-cols-{{ cols|default:4 }}{% if extra_class %} {{ extra_class }}{% endif %}"{% if aria_label %} aria-label="{{ aria_label }}"{% endif %}>
+  {% for tab in tabs %}
+    <a class="filter-tab{% if tab.is_on %} is-on{% endif %}" href="{{ tab.href }}">{{ tab.label }}</a>
+  {% endfor %}
+</nav>

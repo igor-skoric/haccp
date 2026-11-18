@@ -71,7 +71,7 @@
           <article class="receiving-line {% if item.visual_check == 'not_ok' or item.product_safety == 'not_ok' %}is-bad{% endif %}">
             {% if readonly %}
               <strong>{{ item.raw_material|default:"—" }}</strong>
-              <span>{{ item.manufacturer|default:"—" }} · {{ item.quantity|default:"—" }}</span>
+              <span>{{ item.manufacturer|default:"—" }} · LOT {{ item.lot_number|default:"—" }} · {{ item.quantity|default:"—" }}</span>
               {% if item.visual_check or item.product_safety %}
                 <span>
                   Vizuelno: {% if item.visual_check == 'ok' %}ispravno{% elif item.visual_check == 'not_ok' %}neispravno{% else %}—{% endif %}

@@ -1,0 +1,152 @@
+{% extends 'base.html' %}
+
+{% block title %}Opšti dokumenti · HACCP{% endblock %}
+
+{% block content %}
+<section class="section">
+  <div class="wrap">
+    <h1>Opšti dokumenti</h1>
+    <p class="lede">
+      Dokumenti objekta · {{ board.filled }}/{{ board.total }} obaveznih
+    </p>
+
+    <div class="general-slots">
+      {% for item in board.slots %}
+        <article class="general-slot {% if item.document %}is-filled{% else %}is-empty{% endif %}">
+          <div class="general-slot-head">
+            <strong>{{ item.label }}</strong>
+            {% if item.document %}
+              <span class="pill">Otpremljeno</span>
+            {% else %}
+              <span class="pill pill-wait">Nedostaje</span>
+            {% endif %}
+          </div>
+
+          {% if item.document %}
+            {% include 'documents/_general_filled.html' with document=item.document %}
+          {% elif writable %}
+            <form method="post" enctype="multipart/form-data" class="general-empty-form">
+              {% csrf_token %}
+              <input type="hidden" name="action" value="upload">
+              <input type="hidden" name="slot" value="{{ item.key }}">
+              <label class="general-drop">
+                <span class="general-plus" aria-hidden="true">+</span>
+                <span>Dodaj fajl</span>
+                <input type="file" name="file" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx" required onchange="this.form.requestSubmit()">
+              </label>
+            </form>
+          {% else %}
+            <p class="lede">Još nema otpremljenog fajla.</p>
+          {% endif %}
+        </article>
+      {% endfor %}
+    </div>
+
+    <div class="block-head general-custom-head">
+      <h2>Ostali dokumenti</h2>
+    </div>
+
+    {% if board.custom %}
+      <div class="general-slots general-custom-list">
+        {% for doc in board.custom %}
+          <article class="general-slot is-filled">
+            <div class="general-slot-head">
+              <strong>{{ doc.title }}</strong>
+              <span class="pill">Otpremljeno</span>
+            </div>
+            {% include 'documents/_general_filled.html' with document=doc %}
+          </article>
+        {% endfor %}
+      </div>
+    {% else %}
+      <p class="lede">Nema dodatnih dokumenata.</p>
+    {% endif %}
+
+    {% if writable %}
+      <details class="general-add" {% if show_custom_form %}open{% endif %}>
+        <summary>
+          <span class="general-plus" aria-hidden="true">+</span>
+          Dodaj drugi dokument
+        </summary>
+        <form method="post" enctype="multipart/form-data" class="stack-form settings-detail general-custom-form" novalidate>
+          {% csrf_token %}
+          <input type="hidden" name="action" value="add_custom">
+          {% for field in custom_form %}
+            <div class="form-row">
+              <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+              {{ field }}
+              {{ field.errors }}
+            </div>
+          {% endfor %}
+          <button class="button settings-save" type="submit">Sačuvaj dokument</button>
+        </form>
+      </details>
+    {% endif %}
+  </div>
+</section>
+
+<dialog class="general-preview-dialog" id="general-preview-dialog">
+  <div class="general-preview-shell">
+    <div class="general-preview-toolbar">
+      <div class="general-preview-meta">
+        <strong id="general-preview-title"></strong>
+        <span id="general-preview-name"></span>
+      </div>
+      <button type="button" class="button button-ghost" id="general-preview-close">Zatvori</button>
+    </div>
+    <div class="general-preview-body" id="general-preview-body"></div>
+  </div>
+</dialog>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var dialog = document.getElementById('general-preview-dialog');
+  var titleEl = document.getElementById('general-preview-title');
+  var nameEl = document.getElementById('general-preview-name');
+  var bodyEl = document.getElementById('general-preview-body');
+  var closeBtn = document.getElementById('general-preview-close');
+  if (!dialog || !bodyEl) return;
+
+  function clearPreview() {
+    bodyEl.innerHTML = '';
+  }
+
+  function closePreview() {
+    if (typeof dialog.close === 'function') dialog.close();
+    clearPreview();
+  }
+
+  function openPreview(btn) {
+    var url = btn.getAttribute('data-preview-url');
+    var name = btn.getAttribute('data-preview-name') || '';
+    var kind = btn.getAttribute('data-preview-kind') || 'file';
+    titleEl.textContent = btn.getAttribute('data-preview-title') || 'Pregled';
+    nameEl.textContent = name;
+    clearPreview();
+    if (kind === 'image') {
+      var img = document.createElement('img');
+      img.src = url;
+      img.alt = titleEl.textContent;
+      bodyEl.appendChild(img);
+    } else {
+      var frame = document.createElement('iframe');
+      frame.src = url;
+      frame.title = titleEl.textContent;
+      bodyEl.appendChild(frame);
+    }
+    if (typeof dialog.showModal === 'function') dialog.showModal();
+  }
+
+  document.querySelectorAll('.general-file-open').forEach(function (btn) {
+    btn.addEventListener('click', function () { openPreview(btn); });
+  });
+  closeBtn.addEventListener('click', closePreview);
+  dialog.addEventListener('close', clearPreview);
+  dialog.addEventListener('click', function (event) {
+    if (event.target === dialog) closePreview();
+  });
+})();
+</script>
+{% endblock %}

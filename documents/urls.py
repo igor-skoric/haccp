@@ -3,6 +3,17 @@ from django.urls import path
 from . import views
 
 urlpatterns = [
+    path('opsti-dokumenti/', views.general_documents, name='general_documents'),
+    path(
+        'opsti-dokumenti/<int:pk>/pregled/',
+        views.general_document_preview,
+        name='general_document_preview',
+    ),
+    path(
+        'opsti-dokumenti/<int:pk>/preuzmi/',
+        views.general_document_download,
+        name='general_document_download',
+    ),
     path('plan/', views.library, {'kind': 'HP'}, name='plan'),
     path('procedure/', views.library, {'kind': 'PR'}, name='procedures'),
     path('uputstva/', views.library, {'kind': 'UP'}, name='instructions'),

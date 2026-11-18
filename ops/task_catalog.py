@@ -11,6 +11,9 @@ TZ = ZoneInfo('Europe/Belgrade')
 
 CATALOG = (
     {
+        # Ostaje confirm (ne record): istorijske potvrde ne smeju promeniti kind.
+        # Bez IoT-a završetak zahteva OB-10 merenja; fizički pregled opreme je zasebna
+        # buduća obaveza i ovde se ne dodaje automatski.
         'code': 't1',
         'title': 'Pregled temperatura vitrina',
         'kind': 'confirm',

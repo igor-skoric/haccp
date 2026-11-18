@@ -1,0 +1,24 @@
+{% extends 'base.html' %}
+
+{% block title %}Nova korektivna mera · HACCP{% endblock %}
+
+{% block content %}
+<section class="section">
+  <div class="wrap narrow-read">
+    <h1>Nova korektivna mera</h1>
+    <p class="lede">Ručni nacrt OB-01. Izvor: ručni unos.</p>
+
+    <form method="post" action="{% url 'corrective_create' %}" class="stack-form settings-detail">
+      {% csrf_token %}
+      {% for field in form %}
+        <div class="form-row">
+          <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+          {{ field }}
+          {{ field.errors }}
+        </div>
+      {% endfor %}
+      <button type="submit" class="button">Sačuvaj nacrt</button>
+    </form>
+  </div>
+</section>
+{% endblock %}

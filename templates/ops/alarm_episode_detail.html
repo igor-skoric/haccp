@@ -1,0 +1,208 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}Alarm · {{ detail.spot_name }} · HACCP{% endblock %}
+
+{% block content %}
+<section class="section">
+  <div class="wrap narrow-read episode-detail">
+    <header class="episode-hero{% if detail.recovered_at %} is-recovered{% else %} is-active{% endif %}">
+      <div class="episode-hero-top">
+        <h1>{{ detail.spot_name }}</h1>
+        {% if detail.recovered_at and detail.has_reaction %}
+          <span class="episode-state-pill episode-state-recovered">Oporavljeno · obrađeno</span>
+        {% elif detail.recovered_at %}
+          <span class="episode-state-pill episode-state-recovered">Oporavljeno — čeka obradu</span>
+        {% else %}
+          <span class="episode-state-pill episode-state-active">Aktivno</span>
+        {% endif %}
+      </div>
+      <p class="episode-hero-sub">
+        {{ detail.source_label|default:"Automatski senzor" }}
+        · {{ detail.parameter_label }}
+        · {{ detail.type_label }}
+      </p>
+
+      {% if detail.show_values and detail.last_value != None %}
+        <div class="episode-last-reading">
+          <span class="episode-last-label">Poslednje očitavanje u epizodi</span>
+          <strong class="episode-last-value">{{ detail.last_value }}<small>{{ detail.unit }}</small></strong>
+          {% if detail.last_reading_at %}
+            <span class="episode-last-when">{{ detail.last_reading_at|date:"d.m.Y. H:i" }}</span>
+          {% endif %}
+        </div>
+      {% elif not detail.show_values %}
+        <p class="muted-inline">Bez numeričke vrednosti za ovaj tip alarma.</p>
+      {% endif %}
+
+      <div class="episode-flags-row">
+        <span class="episode-flag{% if not detail.acknowledged %} is-pending{% endif %}">
+          {% if detail.acknowledged %}Potvrđeno{% else %}Nije potvrđeno{% endif %}
+        </span>
+        <span class="episode-flag{% if not detail.has_reaction %} is-pending{% endif %}">
+          {% if detail.has_reaction %}Reakcija evidentirana{% else %}Čeka reakciju{% endif %}
+        </span>
+        {% if chart_sources.simulation %}
+          <span class="sim-badge" title="Nisu stvarna IoT merenja">Simulacija</span>
+        {% endif %}
+      </div>
+
+      {% if detail.acknowledged %}
+        <p class="episode-ack-line">
+          Potvrda:
+          {{ detail.acknowledged_by.get_full_name|default:detail.acknowledged_by }}
+          · {{ detail.acknowledged_at|date:"d.m.Y. H:i" }}
+        </p>
+      {% else %}
+        <form method="post" action="{% url 'alarm_episode_acknowledge' episode.pk %}" class="episode-ack-form">
+          {% csrf_token %}
+          <button type="submit" class="button">Potvrdi alarm</button>
+        </form>
+      {% endif %}
+    </header>
+
+    {% if chart_json %}
+      <div class="episode-chart-block">
+        <div class="block-head">
+          <h2>Tok merenja</h2>
+          <a class="quiet-link" href="{{ history_url }}?period=24h">Širi prikaz</a>
+        </div>
+        <div class="chart-panel episode-chart-panel">
+          <canvas id="temp-history-chart" aria-label="Grafikon epizode"></canvas>
+        </div>
+        <script type="application/json" id="temp-history-data">{{ chart_json|safe }}</script>
+        <ul class="chart-event-legend" aria-label="Oznake događaja">
+          <li><i class="chart-mark chart-mark-start" aria-hidden="true"></i> Početak</li>
+          <li><i class="chart-mark chart-mark-trigger" aria-hidden="true"></i> Aktivacija</li>
+          {% if detail.recovered_at %}
+            <li><i class="chart-mark chart-mark-recover" aria-hidden="true"></i> Oporavak</li>
+          {% endif %}
+          {% if detail.show_values %}
+            <li><i class="chart-mark chart-mark-band" aria-hidden="true"></i> Raspon</li>
+          {% endif %}
+        </ul>
+        {% if chart_sources.simulation %}
+          <p class="muted-inline sim-note">Prikaz uključuje simulirana očitavanja — nisu stvarni IoT podaci.</p>
+        {% endif %}
+      </div>
+    {% elif chart_empty %}
+      <div class="block-head"><h2>Tok merenja</h2></div>
+      <p class="lede">Nema očitavanja za prikaz grafikona.</p>
+    {% endif %}
+
+    <dl class="episode-facts" aria-label="Pregled događaja">
+      <div>
+        <dt>Izvor</dt>
+        <dd>{{ detail.source_label|default:"Automatski senzor" }}</dd>
+      </div>
+      <div>
+        <dt>Početak</dt>
+        <dd>{{ detail.started_at|date:"d.m. H:i" }}</dd>
+      </div>
+      <div>
+        <dt>Aktivacija</dt>
+        <dd>
+          {% if detail.triggered_at %}
+            {{ detail.triggered_at|date:"d.m. H:i" }}
+            {% if is_manual_episode %}<span class="muted-inline">(odmah)</span>{% endif %}
+          {% else %}—{% endif %}
+        </dd>
+      </div>
+      <div>
+        <dt>Tehnički oporavak</dt>
+        <dd>
+          {% if detail.recovered_at %}
+            {{ detail.recovered_at|date:"d.m. H:i" }}
+            {% if is_manual_episode %}<span class="muted-inline">(prvo merenje u granicama)</span>{% endif %}
+          {% else %}Još traje{% endif %}
+        </dd>
+      </div>
+      <div>
+        <dt>Trajanje</dt>
+        <dd>{{ detail.duration }}</dd>
+      </div>
+      <div>
+        <dt>Odstupanja</dt>
+        <dd>{{ detail.violating_reading_count }}</dd>
+      </div>
+      {% if detail.show_values %}
+        <div>
+          <dt>Min / max odstupanja</dt>
+          <dd>{% if detail.min_violation != None %}{{ detail.min_violation }}–{{ detail.max_violation }} {{ detail.unit }}{% else %}—{% endif %}</dd>
+        </div>
+      {% endif %}
+    </dl>
+
+    <section class="episode-reactions" aria-labelledby="react-heading">
+      <div class="block-head">
+        <h2 id="react-heading">Reakcije zaposlenih</h2>
+        <span class="muted-inline">{{ detail.reactions|length }}</span>
+      </div>
+      <p class="muted-inline episode-react-hint">Evidencija šta je urađeno. Nije OB-01 i ne zatvara incident.</p>
+
+      {% if detail.reactions %}
+        <div class="reaction-timeline">
+          {% for reaction in detail.reactions %}
+            <article class="reaction-item">
+              <div class="alert-top">
+                <strong>{{ reaction.reacted_by.get_full_name|default:reaction.reacted_by }}</strong>
+                <span class="alert-time">{{ reaction.reacted_at|date:"d.m.Y. H:i" }}</span>
+              </div>
+              <p>{{ reaction.note }}</p>
+            </article>
+          {% endfor %}
+        </div>
+      {% endif %}
+
+      <form method="post" action="{% url 'alarm_episode_react' episode.pk %}" class="stack-form settings-detail episode-react-form" novalidate>
+        {% csrf_token %}
+        <div class="form-row">
+          <label for="{{ reaction_form.note.id_for_label }}">Nova reakcija</label>
+          {{ reaction_form.note }}
+          {{ reaction_form.note.errors }}
+        </div>
+        <button type="submit" class="button">Sačuvaj reakciju</button>
+      </form>
+    </section>
+
+    <details class="episode-tech-fold">
+      <summary>Tehnički detalji</summary>
+      <dl class="episode-meta">
+        <div><dt>Parametar</dt><dd>{{ detail.parameter_label }}</dd></div>
+        <div><dt>Tip</dt><dd>{{ detail.type_label }}</dd></div>
+        {% if detail.show_values %}
+          <div><dt>Granice</dt><dd>{{ detail.limits_label }}</dd></div>
+          <div><dt>Ekstremi odstupanja</dt><dd>{% if detail.min_violation != None %}{{ detail.min_violation }}–{{ detail.max_violation }} {{ detail.unit }}{% else %}—{% endif %}</dd></div>
+          <div><dt>Sva očitavanja</dt><dd>{% if detail.min_seen != None %}{{ detail.min_seen }}–{{ detail.max_seen }} {{ detail.unit }}{% else %}—{% endif %}</dd></div>
+          <div><dt>Pri oporavku</dt><dd>{% if detail.recovery_value != None %}{{ detail.recovery_value }} {{ detail.unit }}{% else %}—{% endif %}</dd></div>
+          <div><dt>Poslednje očitavanje</dt><dd>{% if detail.last_value != None %}{{ detail.last_value }} {{ detail.unit }}{% else %}—{% endif %}{% if detail.last_reading_at %} · {{ detail.last_reading_at|date:"d.m. H:i" }}{% endif %}</dd></div>
+        {% endif %}
+        {% if is_manual_episode %}
+          <div>
+            <dt>Pravila</dt>
+            <dd>Ručni incident: bez senzorske tolerancije; oporavak na prvom merenju u granicama. Temperaturni oporavak nije završena HACCP obrada.</dd>
+          </div>
+        {% endif %}
+        {% if chart_sources %}
+          <div>
+            <dt>Izvor podataka</dt>
+            <dd>
+              {% if chart_sources.manual %}Ručno: {{ chart_sources.manual }}{% endif %}
+              {% if chart_sources.simulation %}{% if chart_sources.manual %} · {% endif %}Simulacija: {{ chart_sources.simulation }}{% endif %}
+              {% if chart_sources.observation %}{% if chart_sources.manual or chart_sources.simulation %} · {% endif %}Očitavanja: {{ chart_sources.observation }}{% endif %}
+              {% if not chart_sources.manual and not chart_sources.simulation and not chart_sources.observation %}—{% endif %}
+            </dd>
+          </div>
+        {% endif %}
+      </dl>
+    </details>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+  {% if chart_json %}
+    <script src="{% static 'js/chart.umd.min.js' %}"></script>
+    <script src="{% static 'js/temp-chart.js' %}?v=3"></script>
+  {% endif %}
+{% endblock %}

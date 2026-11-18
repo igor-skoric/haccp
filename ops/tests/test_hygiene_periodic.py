@@ -147,44 +147,55 @@ class HygienePeriodicCatalogTests(TestCase):
             organization=self.org,
             definition__code=MONTHLY_HYGIENE_CODE,
         )
+        # Delimični periodi (nedelja 19–25.10, oktobar) se ne kreiraju.
+        self.assertFalse(TaskOccurrence.objects.filter(organization_task=weekly).exists())
+        self.assertFalse(TaskOccurrence.objects.filter(organization_task=monthly).exists())
+
+        first_full_week = date(2026, 10, 26)
+        ensure_occurrences(self.org, today=first_full_week, lookback_days=40)
+        week = TaskOccurrence.objects.get(organization_task=weekly)
+        self.assertEqual(week.period_start, first_full_week)
+        self.assertEqual(week.period_end, date(2026, 11, 1))
+        self.assertEqual(week.status, TaskOccurrence.Status.OPEN)
         self.assertFalse(
             TaskOccurrence.objects.filter(
                 organization_task=weekly,
-                status=TaskOccurrence.Status.MISSED,
+                period_start=date(2026, 10, 19),
             ).exists()
         )
+
+        first_full_month = date(2026, 11, 1)
+        ensure_occurrences(self.org, today=first_full_month, lookback_days=40)
+        month = TaskOccurrence.objects.get(organization_task=monthly)
+        self.assertEqual(month.period_start, first_full_month)
+        self.assertEqual(month.status, TaskOccurrence.Status.OPEN)
         self.assertFalse(
             TaskOccurrence.objects.filter(
                 organization_task=monthly,
                 status=TaskOccurrence.Status.MISSED,
             ).exists()
         )
-        week = TaskOccurrence.objects.get(organization_task=weekly)
-        self.assertEqual(week.period_start, date(2026, 10, 19))
-        self.assertEqual(week.period_end, date(2026, 10, 25))
-        self.assertEqual(week.status, TaskOccurrence.Status.OPEN)
-        month = TaskOccurrence.objects.get(organization_task=monthly)
-        self.assertEqual(month.period_start, date(2026, 10, 1))
-        self.assertEqual(month.status, TaskOccurrence.Status.OPEN)
 
     def test_unique_weekly_and_monthly_occurrence(self):
         activate_periodic_hygiene_for_organization(self.org, on_date=self.cutover)
-        ensure_occurrences(self.org, today=self.cutover, lookback_days=40)
-        ensure_occurrences(self.org, today=self.cutover, lookback_days=40)
-        self.assertEqual(
+        ensure_occurrences(self.org, today=date(2026, 11, 2), lookback_days=0)
+        ensure_occurrences(self.org, today=date(2026, 11, 2), lookback_days=0)
+        weekly_starts = list(
             TaskOccurrence.objects.filter(
                 organization=self.org,
                 organization_task__definition__code=WEEKLY_HYGIENE_CODE,
-            ).count(),
-            1,
+            ).values_list('period_start', flat=True)
         )
-        self.assertEqual(
+        monthly_starts = list(
             TaskOccurrence.objects.filter(
                 organization=self.org,
                 organization_task__definition__code=MONTHLY_HYGIENE_CODE,
-            ).count(),
-            1,
+            ).values_list('period_start', flat=True)
         )
+        self.assertEqual(weekly_starts, [date(2026, 11, 2)])
+        self.assertEqual(monthly_starts, [date(2026, 11, 1)])
+        self.assertEqual(len(weekly_starts), len(set(weekly_starts)))
+        self.assertEqual(len(monthly_starts), len(set(monthly_starts)))
 
     def test_schedule_day_settings_on_organization_task(self):
         activate_periodic_hygiene_for_organization(self.org, on_date=self.cutover)
@@ -200,16 +211,17 @@ class HygienePeriodicCatalogTests(TestCase):
         weekly.save()
         monthly.monthday = 15
         monthly.save()
-        ensure_occurrences(self.org, today=self.cutover, lookback_days=0)
+        ensure_occurrences(self.org, today=date(2026, 10, 26), lookback_days=0)
         week = TaskOccurrence.objects.get(organization_task=weekly)
         self.assertEqual(
             week.due_at.astimezone(BELGRADE).date(),
-            date(2026, 10, 21),
+            date(2026, 10, 28),
         )
+        ensure_occurrences(self.org, today=date(2026, 11, 1), lookback_days=0)
         month = TaskOccurrence.objects.get(organization_task=monthly)
         self.assertEqual(
             month.due_at.astimezone(BELGRADE).date(),
-            date(2026, 10, 15),
+            date(2026, 11, 15),
         )
 
     def test_new_org_gets_inactive_t4_and_active_np(self):
@@ -264,11 +276,13 @@ class HygienePeriodicCatalogTests(TestCase):
             snapshot,
         )
 
-    def test_org_isolation_and_board_hides_periodic_until_complete_service(self):
+    def test_org_isolation_and_board_shows_current_periodic_not_t4(self):
         activate_periodic_hygiene_for_organization(self.org, on_date=self.cutover)
         activate_periodic_hygiene_for_organization(self.other, on_date=self.cutover)
-        ensure_occurrences(self.org, today=self.cutover, lookback_days=40)
-        ensure_occurrences(self.other, today=self.cutover, lookback_days=40)
+        # Prvi puni periodi: nedelja od 26.10, mesec od 01.11.
+        board_day = date(2026, 11, 2)
+        ensure_occurrences(self.org, today=board_day, lookback_days=40)
+        ensure_occurrences(self.other, today=board_day, lookback_days=40)
 
         foreign = TaskOccurrence.objects.filter(
             organization=self.other,
@@ -282,13 +296,23 @@ class HygienePeriodicCatalogTests(TestCase):
             ).exists()
         )
 
-        board = load_task_board(self.org, today=self.cutover, from_key='today')
-        titles = [row['title'] for row in board['for_today'] + board['backlog'] + board['completed']]
-        self.assertNotIn('Nedeljna higijena rashladnih uređaja', titles)
-        self.assertNotIn('Mesečna generalna higijena', titles)
+        board = load_task_board(
+            self.org, today=board_day, from_key='today', include_completed=True,
+        )
+        titles = [row['title'] for row in board['for_today']]
+        self.assertIn('Nedeljna higijena rashladnih uređaja', titles)
+        self.assertIn('Mesečna generalna higijena', titles)
         self.assertNotIn('Nedeljno čišćenje vitrina', titles)
+        for row in board['for_today']:
+            if row.get('is_hygiene_periodic'):
+                self.assertTrue(row['current'])
+                self.assertTrue(row.get('can_complete_periodic'))
 
         self.client.force_login(self.staff)
-        home = self.client.get(reverse('today'))
-        self.assertNotContains(home, 'Nedeljna higijena rashladnih')
-        self.assertNotContains(home, 'Mesečna generalna higijena')
+        with patch('ops.task_board.timezone.now', return_value=datetime(2026, 11, 2, 12, 0, tzinfo=BELGRADE)):
+            home = self.client.get(reverse('today'))
+            tasks = self.client.get(reverse('tasks'))
+        self.assertGreaterEqual(home.context['duties_count'], 2)
+        self.assertContains(tasks, 'Nedeljna higijena rashladnih')
+        self.assertContains(tasks, 'Mesečna generalna higijena')
+        self.assertContains(tasks, 'Označi urađeno')

@@ -6,10 +6,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>{% block title %}HACCP{% endblock %}</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{% static 'css/app.css' %}?v=pro28">
+  <link rel="preload" href="{% static 'fonts/ibm-plex-sans-latin.woff2' %}" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="{% static 'fonts/ibm-plex-sans-latin-ext.woff2' %}" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="{% static 'css/fonts.css' %}?v=font1">
+  <link rel="stylesheet" href="{% static 'css/app.css' %}?v=pro58">
 </head>
 <body class="{% if request.user.is_authenticated %}app-shell{% endif %}">
   {% if is_impersonating %}
@@ -80,13 +80,6 @@
           </svg>
           <span class="tab-label">Početna</span>
         </a>
-        <a class="{% if nav == 'docs' %}is-on{% endif %}" href="{% url 'dashboard' %}" aria-label="Dokumentacija">
-          <svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" d="M7 4h7l4 4v12H7z"/>
-            <path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M14 4v4h4M9.5 12h5M9.5 15.5h5M9.5 19h3"/>
-          </svg>
-          <span class="tab-label"><span class="tab-short">Docs</span><span class="tab-full">Dokumentacija</span></span>
-        </a>
         <a class="{% if nav == 'tasks' %}is-on{% endif %}" href="{% url 'tasks' %}">
           <svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true">
             <path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M9 6h11M9 12h11M9 18h11"/>
@@ -107,6 +100,13 @@
             <path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M10 19a2 2 0 0 0 4 0"/>
           </svg>
           <span class="tab-label">Alerti</span>
+        </a>
+        <a class="{% if nav == 'docs' %}is-on{% endif %}" href="{% url 'dashboard' %}" aria-label="Dokumentacija">
+          <svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" d="M7 4h7l4 4v12H7z"/>
+            <path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M14 4v4h4M9.5 12h5M9.5 15.5h5M9.5 19h3"/>
+          </svg>
+          <span class="tab-label"><span class="tab-short">Docs</span><span class="tab-full">Dokumentacija</span></span>
         </a>
         <a class="tab-settings {% if nav == 'settings' %}is-on{% endif %}" href="{% url 'settings' %}">
           <svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -130,5 +130,6 @@
     {% endif %}
     {% block content %}{% endblock %}
   </main>
+  {% block scripts %}{% endblock %}
 </body>
 </html>

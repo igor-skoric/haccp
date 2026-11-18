@@ -3,8 +3,12 @@
 ensure_occurrences pozivaju ekrani koji prikazuju zadatke.
 Nema pozadinskog rada.
 
-Pojava nastaje samo za dane u kojima su i objekat i obaveza bili aktivni.
-Period koji je počeo pre aktivacije ne postaje propušten.
+Pojava nastaje samo za periode u kojima su objekat i obaveza bili aktivni
+ceo interval [period_start, period_end] (active_from + activations).
+
+Delimični period (aktivacija usred nedelje/meseca) se preskače: ne nastaje
+OPEN obaveza i ne postaje MISSED. Prvi puni period posle aktivacije radi
+normalno. Istorijski zapisi se ne brišu ni ne prepravljaju ovde.
 """
 
 from datetime import date, datetime, time, timedelta
@@ -66,8 +70,10 @@ def ensure_occurrences(organization, *, today=None, lookback_days=LOOKBACK_DAYS)
 
     Događajni zadaci i automatske provere bez integracije se ne prave.
     Postojeći due_at, done_at i done_by se ne diraju.
-    Propuštena pojava nastaje samo kad je ceo period bio pokriven aktivacijom
-    i kad je počeo na dan aktivacije objekta i obaveze ili posle njega.
+    Nova pojava (OPEN/MISSED) nastaje samo za periode potpuno pokrivene
+    aktivacijom; delimični periodi se ne kreiraju. Istekli OPEN se zatvara
+    u MISSED samo ako bi današnja pravila taj period i dalje smatrala dugom
+    — delimični istorijski OPEN ostaje netaknut.
     """
     if today is None:
         today = timezone.localtime(timezone.now(), BELGRADE).date()
@@ -220,17 +226,16 @@ def _close_expired(organization, org_task, today, floor, activations):
 
 
 def _status_for_period(period, today, floor, activations):
+    """Vrati OPEN/MISSED samo za potpuno pokrivene periode; inače None (preskok)."""
     start = period['period_start']
     end = period['period_end']
     if end < floor:
         return None
-    if _period_fully_active(start, end, floor, activations):
-        if end < today:
-            return TaskOccurrence.Status.MISSED
-        return TaskOccurrence.Status.OPEN
-    if end >= today and today >= floor and start <= today and _day_covered(today, activations):
-        return TaskOccurrence.Status.OPEN
-    return None
+    if not _period_fully_active(start, end, floor, activations):
+        return None
+    if end < today:
+        return TaskOccurrence.Status.MISSED
+    return TaskOccurrence.Status.OPEN
 
 
 def _period_fully_active(start, end, floor, activations):

@@ -29,9 +29,23 @@
       <span class="task-check" aria-hidden="true">{{ task.mark }}</span>
       <div class="task-main">
         <strong>{{ task.title }}</strong>
+        <span>{{ task.meta }}{% if task.when %} · {{ task.when }}{% endif %}</span>
+        {% if task.confirm_note %}<span class="task-confirm-note">{{ task.confirm_note }}</span>{% endif %}
+      </div>
+      <span class="task-when task-action">{{ task.action_label }}</span>
+    </button>
+  </form>
+{% elif task.can_complete_periodic %}
+  <form method="post" action="{% url 'hygiene_periodic_done' task.id %}">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ next|default:'tasks' }}">
+    <button class="task-row prio-{{ task.priority }}" type="submit">
+      <span class="task-check" aria-hidden="true">{{ task.mark }}</span>
+      <div class="task-main">
+        <strong>{{ task.title }}</strong>
         {% if task.meta %}<span>{{ task.meta }}</span>{% endif %}
       </div>
-      <span class="task-when">{{ task.when }}</span>
+      <span class="task-when task-action">Označi urađeno</span>
     </button>
   </form>
 {% else %}

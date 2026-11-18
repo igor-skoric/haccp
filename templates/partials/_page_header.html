@@ -1,0 +1,9 @@
+{# title, optional action_url + action_label, or actions block via include context #}
+<div class="page-header">
+  <h1>{{ title }}</h1>
+  {% if actions %}
+    {{ actions }}
+  {% elif action_url and action_label %}
+    <a class="button" href="{{ action_url }}">{{ action_label }}</a>
+  {% endif %}
+</div>

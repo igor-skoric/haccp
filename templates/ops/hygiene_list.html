@@ -4,18 +4,19 @@
 
 {% block content %}
 <section class="section">
-  <div class="wrap">
-    <h1>Higijena radnog prostora</h1>
-
-    <div class="hygiene-actions">
-      {% if hygiene_today %}
-        <a class="button" href="{% url 'hygiene_detail' hygiene_today.pk %}?from=hygiene_list">
-          {% if hygiene_today.status == 'done' %}Pregledaj današnju{% else %}Nastavi današnju{% endif %}
-        </a>
-      {% else %}
-        <a class="button" href="{% url 'hygiene_today' %}?from=hygiene_list">Kreiraj za danas</a>
-      {% endif %}
-      <a class="button button-ghost" href="{% url 'tasks' %}">Zadaci</a>
+  <div class="wrap board-page">
+    <div class="page-header">
+      <h1>Higijena radnog prostora</h1>
+      <div class="hygiene-actions">
+        {% if hygiene_today %}
+          <a class="button" href="{% url 'hygiene_detail' hygiene_today.pk %}?from=hygiene_list">
+            {% if hygiene_today.status == 'done' %}Pregledaj današnju{% else %}Nastavi današnju{% endif %}
+          </a>
+        {% else %}
+          <a class="button" href="{% url 'hygiene_today' %}?from=hygiene_list">Kreiraj za danas</a>
+        {% endif %}
+        <a class="button button-ghost" href="{% url 'tasks' %}">Zadaci</a>
+      </div>
     </div>
 
     <div class="block-head">
@@ -49,7 +50,7 @@
         {% endfor %}
       </div>
     {% else %}
-      <p class="lede">Nema zapisa.</p>
+      {% include 'partials/_empty_state.html' with message='Nema zapisa.' %}
     {% endif %}
   </div>
 </section>

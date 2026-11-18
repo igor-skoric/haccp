@@ -1,6 +1,19 @@
+import os
+import uuid
+
 from django.conf import settings
 from django.core.exceptions import ValidationError
+from django.core.validators import FileExtensionValidator
 from django.db import models
+
+
+def general_document_upload_to(instance, filename):
+    _, ext = os.path.splitext(filename)
+    safe_ext = (ext or '').lower()[:12]
+    return f'general/{instance.organization_id}/{instance.slot}/{uuid.uuid4().hex}{safe_ext}'
+
+
+GENERAL_FILE_EXTENSIONS = ('pdf', 'jpg', 'jpeg', 'png', 'doc', 'docx')
 
 
 class DocumentTemplate(models.Model):
@@ -125,3 +138,91 @@ class InspectionRecord(models.Model):
                 ):
                     raise ValidationError('Završena kontrola je zaključana.')
         super().save(*args, **kwargs)
+
+
+class OrganizationGeneralDocument(models.Model):
+    class Slot(models.TextChoices):
+        APR = 'apr', 'Rešenje APR'
+        CR_SUBJECT = 'cr_subject', 'Potvrda o upisu subjekta u CR'
+        CR_OBJECT = 'cr_object', 'Potvrda o upisu objekta u CR'
+        DDD = 'ddd', 'Potvrda o izvršenim DDD merama'
+        LAB = 'lab', 'Izveštaji o laboratorijskom ispitivanju'
+        CUSTOM = 'custom', 'Ostalo'
+
+    FIXED_SLOTS = (
+        Slot.APR,
+        Slot.CR_SUBJECT,
+        Slot.CR_OBJECT,
+        Slot.DDD,
+        Slot.LAB,
+    )
+
+    organization = models.ForeignKey(
+        'organizations.Organization',
+        verbose_name='objekat',
+        on_delete=models.CASCADE,
+        related_name='general_documents',
+    )
+    slot = models.CharField('mesto', max_length=32, choices=Slot.choices)
+    title = models.CharField('naziv', max_length=200)
+    file = models.FileField(
+        'fajl',
+        upload_to=general_document_upload_to,
+        validators=[FileExtensionValidator(GENERAL_FILE_EXTENSIONS)],
+    )
+    original_name = models.CharField('izvorni naziv', max_length=255, blank=True)
+    uploaded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        verbose_name='otpremio',
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='general_documents_uploaded',
+    )
+    uploaded_at = models.DateTimeField('otpremljeno', auto_now_add=True)
+
+    class Meta:
+        ordering = ['slot', 'title', '-uploaded_at', '-id']
+        verbose_name = 'opšti dokument'
+        verbose_name_plural = 'opšti dokumenti'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['organization', 'slot'],
+                condition=~models.Q(slot='custom'),
+                name='unique_fixed_general_document_slot',
+            ),
+        ]
+
+    def __str__(self):
+        return f'{self.title} · {self.organization}'
+
+    def clean(self):
+        super().clean()
+        errors = {}
+        title = (self.title or '').strip()
+        if self.slot == self.Slot.CUSTOM:
+            if not title:
+                errors['title'] = 'Upiši naziv dokumenta.'
+            else:
+                self.title = title
+        elif self.slot in {item.value for item in self.FIXED_SLOTS}:
+            self.title = self.Slot(self.slot).label
+        else:
+            errors['slot'] = 'Nepoznato mesto dokumenta.'
+        if errors:
+            raise ValidationError(errors)
+
+    def save(self, *args, **kwargs):
+        if self.file and not self.original_name:
+            self.original_name = os.path.basename(getattr(self.file, 'name', '') or '')
+        if not kwargs.get('raw'):
+            self.full_clean()
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        storage = self.file.storage
+        name = self.file.name
+        result = super().delete(*args, **kwargs)
+        if name:
+            storage.delete(name)
+        return result

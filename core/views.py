@@ -23,6 +23,6 @@ def dashboard(request):
     industry = tenant.industry if tenant else None
     return render(request, 'core/dashboard.html', {
         'industry': industry,
-        'cards': library_counts(),
+        'cards': library_counts(organization=tenant),
         'nav': 'docs',
     })

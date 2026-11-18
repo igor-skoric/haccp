@@ -117,11 +117,16 @@ class TaskActivationTests(TestCase):
             date(2026, 9, 1),
         )
         ensure_occurrences(organization, today=date(2026, 10, 16), lookback_days=60)
-        october = TaskOccurrence.objects.get(organization_task=org_task, period_start=date(2026, 10, 1))
-        self.assertEqual(october.status, TaskOccurrence.Status.OPEN)
+        # Aktivacija usred meseca — oktobar se preskače; prvi puni je novembar.
+        self.assertFalse(
+            TaskOccurrence.objects.filter(organization_task=org_task, period_start=date(2026, 10, 1)).exists()
+        )
         self.assertFalse(
             TaskOccurrence.objects.filter(organization_task=org_task, period_start=date(2026, 9, 1)).exists()
         )
+        ensure_occurrences(organization, today=date(2026, 11, 1), lookback_days=60)
+        november = TaskOccurrence.objects.get(organization_task=org_task, period_start=date(2026, 11, 1))
+        self.assertEqual(november.status, TaskOccurrence.Status.OPEN)
 
     def test_disabling_and_reenabling_skips_the_inactive_gap(self):
         organization = self.org('Pauza', date(2026, 10, 1))
@@ -179,7 +184,7 @@ class TaskActivationTests(TestCase):
             TaskOccurrence.Status.MISSED,
         )
 
-    def test_weekly_and_monthly_periods_before_activation_stay_open_or_absent(self):
+    def test_weekly_and_monthly_periods_before_activation_are_skipped(self):
         organization = self.org('Granice', date(2026, 10, 14))
         assign_organization_tasks(organization, on_date=date(2026, 10, 14))
         weekly = OrganizationTask.objects.get(organization=organization, definition__code='t2w')
@@ -197,28 +202,44 @@ class TaskActivationTests(TestCase):
         )
         ensure_occurrences(organization, today=date(2026, 10, 16), lookback_days=40)
 
-        week = TaskOccurrence.objects.get(organization_task=weekly)
-        self.assertEqual(week.period_start, date(2026, 10, 12))
-        self.assertEqual(week.period_end, date(2026, 10, 18))
-        self.assertEqual(week.status, TaskOccurrence.Status.OPEN)
+        # Nedelja 12–18.10 počinje pre aktivacije 14.10 — bez pojave.
+        self.assertFalse(
+            TaskOccurrence.objects.filter(organization_task=weekly, period_start=date(2026, 10, 12)).exists()
+        )
         self.assertFalse(
             TaskOccurrence.objects.filter(organization_task=weekly, period_start=date(2026, 10, 5)).exists()
         )
-
-        month = TaskOccurrence.objects.get(organization_task__definition=monthly)
-        self.assertEqual(month.period_start, date(2026, 10, 1))
-        self.assertEqual(month.status, TaskOccurrence.Status.OPEN)
+        # Oktobar počinje pre active_from mesečnog — bez pojave.
         self.assertFalse(
             TaskOccurrence.objects.filter(
                 organization_task__definition=monthly,
-                period_start=date(2026, 9, 1),
+                period_start=date(2026, 10, 1),
+            ).exists()
+        )
+
+        ensure_occurrences(organization, today=date(2026, 10, 19), lookback_days=40)
+        week = TaskOccurrence.objects.get(organization_task=weekly)
+        self.assertEqual(week.period_start, date(2026, 10, 19))
+        self.assertEqual(week.period_end, date(2026, 10, 25))
+        self.assertEqual(week.status, TaskOccurrence.Status.OPEN)
+
+        ensure_occurrences(organization, today=date(2026, 11, 1), lookback_days=40)
+        month = TaskOccurrence.objects.get(
+            organization_task__definition=monthly,
+            period_start=date(2026, 11, 1),
+        )
+        self.assertEqual(month.status, TaskOccurrence.Status.OPEN)
+        # Delimični periodi i dalje bez pojave; puni prošli smeju biti MISSED.
+        self.assertFalse(
+            TaskOccurrence.objects.filter(
+                organization_task=weekly,
+                period_start=date(2026, 10, 12),
             ).exists()
         )
         self.assertFalse(
             TaskOccurrence.objects.filter(
-                organization=organization,
-                status=TaskOccurrence.Status.MISSED,
-                organization_task__in=(weekly, OrganizationTask.objects.get(definition=monthly)),
+                organization_task__definition=monthly,
+                period_start=date(2026, 10, 1),
             ).exists()
         )
 

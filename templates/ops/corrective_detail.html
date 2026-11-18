@@ -1,0 +1,181 @@
+{% extends 'base.html' %}
+
+{% block title %}{% if action.number %}{{ action.number }}{% else %}Nacrt{% endif %} · OB-01 · HACCP{% endblock %}
+
+{% block content %}
+<section class="section">
+  <div class="wrap narrow-read episode-detail corrective-detail">
+    <header class="episode-hero{% if action.status == 'closed' %} is-recovered{% else %} is-active{% endif %}">
+      <div class="episode-hero-top">
+        <h1>{% if action.number %}{{ action.number }}{% else %}Nacrt{% endif %}</h1>
+        <span class="episode-state-pill {% if action.status == 'closed' %}episode-state-recovered{% else %}episode-state-active{% endif %}">
+          {{ action.get_status_display }}
+        </span>
+      </div>
+      <p class="episode-hero-sub">OB-01 · {{ source_label }}</p>
+      <p class="episode-ack-line">Uočeno {{ action.detected_at|date:"d.m.Y. H:i" }}</p>
+    </header>
+
+    <dl class="episode-facts" aria-label="Trenutno stanje">
+      <div>
+        <dt>Opis</dt>
+        <dd>{{ action.nonconformity_description }}</dd>
+      </div>
+      {% if action.food_impact_assessment %}
+        <div>
+          <dt>Uticaj na hranu</dt>
+          <dd>{{ action.food_impact_assessment }}</dd>
+        </div>
+      {% endif %}
+      {% if action.immediate_actions %}
+        <div>
+          <dt>Odmah preduzeto</dt>
+          <dd>{{ action.immediate_actions }}</dd>
+        </div>
+      {% endif %}
+      {% if action.planned_action %}
+        <div>
+          <dt>Planirana mera</dt>
+          <dd>{{ action.planned_action }}</dd>
+        </div>
+      {% endif %}
+      {% if action.responsible_user_id %}
+        <div>
+          <dt>Odgovorno lice</dt>
+          <dd>{{ action.responsible_user.get_full_name|default:action.responsible_user }}</dd>
+        </div>
+      {% endif %}
+      {% if action.due_at %}
+        <div>
+          <dt>Rok</dt>
+          <dd>{{ action.due_at|date:"d.m.Y. H:i" }}</dd>
+        </div>
+      {% endif %}
+      {% if action.execution_note %}
+        <div>
+          <dt>Izvršenje</dt>
+          <dd>
+            {{ action.execution_note }}
+            {% if action.executed_by_id %}
+              <span class="muted-inline">
+                · {{ action.executed_by.get_full_name|default:action.executed_by }}
+                · {{ action.executed_at|date:"d.m.Y. H:i" }}
+              </span>
+            {% endif %}
+          </dd>
+        </div>
+      {% endif %}
+      {% if action.verification_result %}
+        <div>
+          <dt>Verifikacija</dt>
+          <dd>
+            {{ action.get_verification_result_display }}
+            {% if action.verification_note %}: {{ action.verification_note }}{% endif %}
+            {% if action.verified_by_id %}
+              <span class="muted-inline">
+                · {{ action.verified_by.get_full_name|default:action.verified_by }}
+                · {{ action.verified_at|date:"d.m.Y. H:i" }}
+              </span>
+            {% endif %}
+          </dd>
+        </div>
+      {% endif %}
+    </dl>
+
+    {% if show_edit %}
+      <section class="episode-reactions" aria-labelledby="edit-heading">
+        <div class="block-head"><h2 id="edit-heading">Uredi nacrt</h2></div>
+        <form method="post" action="{% url 'corrective_update_draft' action.pk %}" class="stack-form settings-detail">
+          {% csrf_token %}
+          {% for field in draft_form %}
+            <div class="form-row">
+              <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+              {{ field }}
+              {{ field.errors }}
+            </div>
+          {% endfor %}
+          <button type="submit" class="button button-ghost">Sačuvaj izmene</button>
+        </form>
+      </section>
+    {% endif %}
+
+    {% if show_open %}
+      <section class="episode-reactions" aria-labelledby="open-heading">
+        <div class="block-head"><h2 id="open-heading">Otvori nalog</h2></div>
+        <p class="muted-inline">Dodeli broj i pređi u status Otvoreno.</p>
+        <form method="post" action="{% url 'corrective_open' action.pk %}" class="stack-form settings-detail">
+          {% csrf_token %}
+          {% for field in open_form %}
+            <div class="form-row">
+              <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+              {{ field }}
+              {{ field.errors }}
+            </div>
+          {% endfor %}
+          <button type="submit" class="button">Otvori OB-01</button>
+        </form>
+      </section>
+    {% endif %}
+
+    {% if show_execute %}
+      <section class="episode-reactions" aria-labelledby="exec-heading">
+        <div class="block-head"><h2 id="exec-heading">Evidentiraj izvršenje</h2></div>
+        <form method="post" action="{% url 'corrective_execute' action.pk %}" class="stack-form settings-detail">
+          {% csrf_token %}
+          <div class="form-row">
+            <label for="{{ execute_form.execution_note.id_for_label }}">{{ execute_form.execution_note.label }}</label>
+            {{ execute_form.execution_note }}
+            {{ execute_form.execution_note.errors }}
+          </div>
+          <button type="submit" class="button">Sačuvaj izvršenje</button>
+        </form>
+      </section>
+    {% endif %}
+
+    {% if show_verify %}
+      <section class="episode-reactions" aria-labelledby="verify-heading">
+        <div class="block-head"><h2 id="verify-heading">Verifikacija</h2></div>
+        <form method="post" action="{% url 'corrective_verify' action.pk %}" class="stack-form settings-detail">
+          {% csrf_token %}
+          <div class="form-row">
+            <label for="{{ verify_form.note.id_for_label }}">{{ verify_form.note.label }}</label>
+            {{ verify_form.note }}
+            {{ verify_form.note.errors }}
+          </div>
+          <div class="corrective-verify-actions">
+            <button type="submit" class="button" name="outcome" value="passed">Uspešna verifikacija</button>
+            <button type="submit" class="button button-ghost" name="outcome" value="failed">Neuspešna — vrati u Otvoreno</button>
+          </div>
+        </form>
+      </section>
+    {% endif %}
+
+    <section class="episode-reactions" aria-labelledby="audit-heading">
+      <div class="block-head">
+        <h2 id="audit-heading">Istorija događaja</h2>
+        <span class="muted-inline">{{ events|length }}</span>
+      </div>
+      {% if events %}
+        <div class="reaction-timeline">
+          {% for event in events %}
+            <article class="reaction-item">
+              <div class="alert-top">
+                <strong>{{ event.get_event_type_display }}</strong>
+                <span class="alert-time">{{ event.at|date:"d.m.Y. H:i" }}</span>
+              </div>
+              {% if event.actor_id %}
+                <p class="muted-inline">{{ event.actor.get_full_name|default:event.actor }}</p>
+              {% endif %}
+              {% if event.payload.reason %}
+                <p>{{ event.payload.reason }}</p>
+              {% endif %}
+            </article>
+          {% endfor %}
+        </div>
+      {% else %}
+        <p class="lede">Još nema događaja.</p>
+      {% endif %}
+    </section>
+  </div>
+</section>
+{% endblock %}

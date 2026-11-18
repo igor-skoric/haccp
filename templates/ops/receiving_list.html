@@ -4,19 +4,20 @@
 
 {% block content %}
 <section class="section">
-  <div class="wrap">
-    <h1>OB-15 · Prijem sirovina</h1>
-
-    <div class="hygiene-actions">
-      {% if receiving_available %}
-        <form method="post" action="{% url 'receiving_create' %}">
-          {% csrf_token %}
-          <input type="hidden" name="next" value="list">
-          <input type="hidden" name="from" value="receiving_list">
-          <button class="button" type="submit">Novi prijem</button>
-        </form>
-      {% endif %}
-      <a class="button button-ghost" href="{% url 'tasks' %}">Zadaci</a>
+  <div class="wrap board-page">
+    <div class="page-header">
+      <h1>OB-15 · Prijem sirovina</h1>
+      <div class="hygiene-actions">
+        {% if receiving_available %}
+          <form method="post" action="{% url 'receiving_create' %}">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="list">
+            <input type="hidden" name="from" value="receiving_list">
+            <button class="button" type="submit">Novi prijem</button>
+          </form>
+        {% endif %}
+        <a class="button button-ghost" href="{% url 'tasks' %}">Zadaci</a>
+      </div>
     </div>
 
     <div class="block-head">
@@ -58,7 +59,7 @@
         {% endfor %}
       </div>
     {% else %}
-      <p class="lede">Nema zapisa.</p>
+      {% include 'partials/_empty_state.html' with message='Nema zapisa.' %}
     {% endif %}
   </div>
 </section>

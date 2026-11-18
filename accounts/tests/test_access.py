@@ -8,7 +8,9 @@ from accounts.permissions import can_configure, can_manage_members, can_operate
 from ops.models import HygieneCheck, TaskOccurrence
 from ops.scheduling import assign_organization_tasks
 from ops.hygiene import seed_lines
+from ops.temperatures import ensure_cold_spots, record_temperature
 from organizations.models import Industry, Organization, OrganizationSettings
+from django.utils import timezone
 
 
 class AccessTests(TestCase):
@@ -91,12 +93,12 @@ class AccessTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, 'Konfiguracija')
         self.assertContains(response, 'Odjava')
-        self.assertContains(response, 'aria-label="HACCP doc."')
+        self.assertContains(response, 'aria-label="Dokumentacija"')
         self.assertNotContains(response, '<strong>Dokumentacija</strong>')
         docs = self.client.get(reverse('dashboard'))
         self.assertEqual(docs.status_code, 200)
         self.assertEqual(docs.context['nav'], 'docs')
-        self.assertContains(docs, 'HACCP doc.')
+        self.assertContains(docs, 'Dokumentacija')
 
     def test_owner_settings_page_shows_configuration(self):
         self.client.force_login(self.owner_a)
@@ -218,10 +220,9 @@ class AccessTests(TestCase):
             organization_task__definition__code='t1',
             status=TaskOccurrence.Status.OPEN,
         )
-        self.assertEqual(
-            self.client.post(reverse('task_done', args=[occurrence.pk]), {'next': 'today'}).status_code,
-            302,
-        )
+        moment = timezone.now()
+        for spot in ensure_cold_spots(self.org_a):
+            record_temperature(self.org_a, self.staff_a, spot, '4.0', when=moment)
         occurrence.refresh_from_db()
         self.assertEqual(occurrence.status, TaskOccurrence.Status.DONE)
         self.assertEqual(occurrence.done_by, self.staff_a)

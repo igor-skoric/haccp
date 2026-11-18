@@ -1,0 +1,55 @@
+<div class="general-filled">
+  <button
+    type="button"
+    class="general-file-open"
+    data-preview-url="{% url 'general_document_preview' document.pk %}"
+    data-preview-kind="{{ document.preview_kind }}"
+    data-preview-title="{{ document.title|escape }}"
+    data-preview-name="{{ document.original_name|default:document.file.name|escape }}"
+    title="Otvori pregled"
+  >
+    <span class="general-file-badge" aria-hidden="true">{{ document.preview_ext }}</span>
+    <span class="general-file-label">{{ document.original_name|default:document.file.name }}</span>
+  </button>
+
+  <div class="general-icon-actions" role="group" aria-label="Akcije dokumenta">
+    {% if writable %}
+      <form method="post" enctype="multipart/form-data" class="general-upload-inline">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="replace">
+        <input type="hidden" name="document_id" value="{{ document.pk }}">
+        <label class="general-icon-btn general-file-btn" title="Izmeni">
+          <span class="sr-only">Izmeni</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M4 20h4L18.5 9.5l-4-4L4 16v4zM13.5 6.5l4 4"/>
+          </svg>
+          <input type="file" name="file" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx" required onchange="this.form.requestSubmit()">
+        </label>
+      </form>
+    {% endif %}
+
+    <a
+      class="general-icon-btn"
+      href="{% url 'general_document_download' document.pk %}"
+      title="Preuzmi"
+      aria-label="Preuzmi"
+    >
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 4v11M8.5 11.5 12 15l3.5-3.5M5 19h14"/>
+      </svg>
+    </a>
+
+    {% if writable %}
+      <form method="post" class="general-upload-inline" onsubmit="return confirm('Obrisati ovaj dokument?');">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="delete">
+        <input type="hidden" name="document_id" value="{{ document.pk }}">
+        <button class="general-icon-btn is-danger" type="submit" title="Obriši" aria-label="Obriši">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M5 7h14M10 7V5h4v2M8 7l1 12h6l1-12"/>
+          </svg>
+        </button>
+      </form>
+    {% endif %}
+  </div>
+</div>

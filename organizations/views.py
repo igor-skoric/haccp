@@ -7,10 +7,12 @@ from django.urls import reverse
 
 from accounts.models import User
 from accounts.permissions import can_configure, is_platform_admin, require_configure
-from ops.models import OrganizationTask
+from ops.models import ColdSpot, OrganizationTask
+from ops.temperatures import ensure_cold_spots, limits_for_spot, update_cold_spot_config
 
 from .forms import (
     AlarmsSettingsForm,
+    ColdSpotConfigForm,
     OrganizationTaskSettingsForm,
     SensorSettingsForm,
     TemperatureSettingsForm,
@@ -205,7 +207,62 @@ def settings_section(request, section):
 
     cfg, _created = OrganizationSettings.objects.get_or_create(organization=org)
     back_url = _with_org(reverse('settings_config'), organizations, org)
-    if request.method == 'POST':
+    spot_rows = []
+    spot_form = None
+
+    if section == 'temperatura':
+        ensure_cold_spots(org)
+        form = spec['form'](instance=cfg)
+        if request.method == 'POST' and request.POST.get('action') == 'save_spot':
+            spot = get_object_or_404(
+                ColdSpot,
+                pk=request.POST.get('spot_id'),
+                organization=org,
+            )
+            spot_form = ColdSpotConfigForm(
+                request.POST,
+                instance=spot,
+                prefix=f's{spot.pk}',
+            )
+            if spot_form.is_valid():
+                update_cold_spot_config(
+                    org,
+                    request.user,
+                    spot,
+                    **spot_form.cleaned_data,
+                )
+                messages.success(request, f'Sačuvano: {spot}.')
+                return redirect(_with_org(
+                    reverse('settings_section', args=[section]),
+                    organizations,
+                    org,
+                ))
+        elif request.method == 'POST':
+            form = spec['form'](request.POST, instance=cfg)
+            if form.is_valid():
+                form.save()
+                messages.success(request, 'Sačuvano.')
+                return redirect(_with_org(
+                    reverse('settings_section', args=[section]),
+                    organizations,
+                    org,
+                ))
+
+        for spot in ColdSpot.objects.filter(organization=org, is_active=True).order_by('sort_order', 'pk'):
+            form_obj = (
+                spot_form
+                if spot_form is not None and spot_form.instance.pk == spot.pk
+                else ColdSpotConfigForm(instance=spot, prefix=f's{spot.pk}')
+            )
+            eff_min, eff_max, _alarms = limits_for_spot(org, spot)
+            spot_rows.append({
+                'spot': spot,
+                'form': form_obj,
+                'effective_min': eff_min,
+                'effective_max': eff_max,
+                'uses_default': spot.temp_min_c is None,
+            })
+    elif request.method == 'POST':
         form = spec['form'](request.POST, instance=cfg)
         if form.is_valid():
             form.save()
@@ -223,6 +280,7 @@ def settings_section(request, section):
         'organization': org,
         'section': spec,
         'form': form,
+        'spot_rows': spot_rows,
         'back_url': back_url,
     })
 

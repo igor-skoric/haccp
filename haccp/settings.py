@@ -133,6 +133,10 @@ STATICFILES_DIRS = [BASE_DIR / 'static']
 STATIC_ROOT = BASE_DIR / 'staticfiles'
 STATIC_ROOT.mkdir(parents=True, exist_ok=True)
 
+MEDIA_URL = '/media/'
+MEDIA_ROOT = Path(os.environ.get('DJANGO_MEDIA_ROOT', '').strip() or (BASE_DIR / 'media'))
+MEDIA_ROOT.mkdir(parents=True, exist_ok=True)
+
 STORAGES = {
     'default': {
         'BACKEND': 'django.core.files.storage.FileSystemStorage',
@@ -152,10 +156,12 @@ LOGIN_URL = 'login'
 LOGIN_REDIRECT_URL = 'today'
 LOGOUT_REDIRECT_URL = 'home'
 
+# SAMEORIGIN: pregled dokumenata u iframe-u na istoj domeni.
+X_FRAME_OPTIONS = 'SAMEORIGIN'
+
 if not DEBUG:
     SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
     SECURE_SSL_REDIRECT = _env_flag('DJANGO_SECURE_SSL_REDIRECT', '1')
     SECURE_CONTENT_TYPE_NOSNIFF = True
-    X_FRAME_OPTIONS = 'DENY'

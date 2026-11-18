@@ -1,0 +1,122 @@
+{% extends 'base.html' %}
+
+{% block title %}Propust · {{ definition.title }} · HACCP{% endblock %}
+
+{% block content %}
+<section class="section">
+  <div class="wrap narrow-read episode-detail missed-task-detail">
+    <header class="episode-hero is-active">
+      <div class="episode-hero-top">
+        <h1>{{ definition.title }}</h1>
+        <span class="episode-state-pill episode-state-active">Propušteno</span>
+      </div>
+      <p class="episode-hero-sub">Obrada propusta · {{ handling_status_label }}</p>
+      <p class="episode-ack-line">
+        Period {{ occurrence.period_start|date:"d.m.Y." }}{% if occurrence.period_end != occurrence.period_start %}–{{ occurrence.period_end|date:"d.m.Y." }}{% endif %}
+      </p>
+    </header>
+
+    <p class="muted-inline board-note">
+      Status zadatka ostaje Propušteno. Razmotreno nije isto što i izvršeno.
+    </p>
+
+    <dl class="episode-facts" aria-label="Stanje obrade">
+      <div>
+        <dt>Status obrade</dt>
+        <dd>{{ handling_status_label }}</dd>
+      </div>
+      {% if handling %}
+        <div>
+          <dt>Razlog propuštanja</dt>
+          <dd>{{ handling.reason }}</dd>
+        </div>
+        {% if handling.follow_up %}
+          <div>
+            <dt>Naknadno preduzeto</dt>
+            <dd>{{ handling.follow_up }}</dd>
+          </div>
+        {% endif %}
+        <div>
+          <dt>Evidentirao</dt>
+          <dd>
+            {{ handling.explained_by.get_full_name|default:handling.explained_by }}
+            · {{ handling.explained_at|date:"d.m.Y. H:i" }}
+          </dd>
+        </div>
+        {% if handling.is_reviewed %}
+          <div>
+            <dt>Pregledalo</dt>
+            <dd>
+              {{ handling.reviewed_by.get_full_name|default:handling.reviewed_by }}
+              · {{ handling.reviewed_at|date:"d.m.Y. H:i" }}
+            </dd>
+          </div>
+          {% if handling.review_note %}
+            <div>
+              <dt>Napomena pregleda</dt>
+              <dd>{{ handling.review_note }}</dd>
+            </div>
+          {% endif %}
+        {% endif %}
+      {% else %}
+        <div>
+          <dt>Objašnjenje</dt>
+          <dd>Još nije evidentiran razlog.</dd>
+        </div>
+      {% endif %}
+    </dl>
+
+    {% if show_explain and explain_form %}
+      <section class="episode-reactions" aria-labelledby="explain-heading">
+        <div class="block-head"><h2 id="explain-heading">Evidentiraj razlog</h2></div>
+        <form method="post" action="{% url 'missed_task_explain' occurrence.pk %}" class="stack-form settings-detail">
+          {% csrf_token %}
+          {% for field in explain_form %}
+            <div class="form-row">
+              <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+              {{ field }}
+              {{ field.errors }}
+            </div>
+          {% endfor %}
+          <button type="submit" class="button">Sačuvaj razlog</button>
+        </form>
+      </section>
+    {% endif %}
+
+    {% if show_review and review_form %}
+      <section class="episode-reactions" aria-labelledby="review-heading">
+        <div class="block-head"><h2 id="review-heading">Potvrdi pregled</h2></div>
+        <p class="muted-inline">Samo odgovorno lice. Ne menja status zadatka na Izvršeno.</p>
+        <form method="post" action="{% url 'missed_task_review' occurrence.pk %}" class="stack-form settings-detail">
+          {% csrf_token %}
+          {% for field in review_form %}
+            <div class="form-row">
+              <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+              {{ field }}
+              {{ field.errors }}
+            </div>
+          {% endfor %}
+          <button type="submit" class="button">Označi kao razmotreno</button>
+        </form>
+      </section>
+    {% endif %}
+
+    {% if events %}
+      <section class="episode-reactions" aria-labelledby="audit-heading">
+        <div class="block-head"><h2 id="audit-heading">Istorija obrade</h2></div>
+        <ul class="episode-reaction-list">
+          {% for event in events %}
+            <li class="episode-reaction-item">
+              <strong>{{ event.get_event_type_display }}</strong>
+              <span class="muted-inline">
+                · {% if event.actor %}{{ event.actor.get_full_name|default:event.actor }}{% else %}sistem{% endif %}
+                · {{ event.at|date:"d.m.Y. H:i" }}
+              </span>
+            </li>
+          {% endfor %}
+        </ul>
+      </section>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}
