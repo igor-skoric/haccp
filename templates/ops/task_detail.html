@@ -1,0 +1,97 @@
+{% extends 'base.html' %}
+
+{% block title %}{{ definition.title }} · HACCP{% endblock %}
+
+{% block content %}
+<section class="section">
+  <div class="wrap narrow-read">
+    <h1>{{ definition.title }} · {{ occurrence.period_start|date:"d.m.Y" }}</h1>
+
+    <div class="stat-row hygiene-stats">
+      {% if checklist_total %}
+        <div class="stat">
+          <span class="stat-k">Checklista</span>
+          <strong>{{ checklist_done }}/{{ checklist_total }}</strong>
+        </div>
+      {% endif %}
+      <div class="stat {% if occurrence.status != 'done' %}stat-bad{% endif %}">
+        <span class="stat-k">Status</span>
+        <strong class="stat-text">{% if occurrence.status == 'done' %}Gotovo{% else %}U toku{% endif %}</strong>
+      </div>
+    </div>
+    {% if checklist_total %}
+      <p class="lede hygiene-progress-label">
+        {{ checklist_done }} od {{ checklist_total }} stavki
+      </p>
+    {% endif %}
+
+    {% if checklist_missing %}
+      <p class="lede">
+        Kontrolna lista nije konfigurisana.
+        {% if settings_tasks_url %}
+          <a href="{{ settings_tasks_url }}">Podešavanja → Zadaci</a>
+        {% endif %}
+      </p>
+    {% endif %}
+
+    {% if occurrence.done_by %}
+      <p class="lede">
+        {{ occurrence.done_by.get_full_name|default:occurrence.done_by.username }}
+        {% if occurrence.done_at %} · {{ occurrence.done_at|date:"d.m.Y H:i" }}{% endif %}
+      </p>
+    {% elif occurrence.note or checklist_done %}
+      <p class="lede">Nacrt je sačuvan{% if checklist_total %} · {{ checklist_done }}/{{ checklist_total }}{% endif %}</p>
+    {% endif %}
+
+    <form method="post" class="hygiene-form">
+      {% csrf_token %}
+      <input type="hidden" name="from" value="{{ from_key }}">
+
+      {% if checklist_items %}
+        <div class="block-head">
+          <h2>Checklista</h2>
+        </div>
+        <div class="hygiene-lines">
+          {% for item in checklist_items %}
+            <label class="hygiene-line {% if item.is_done %}is-on{% endif %}">
+              <input
+                type="checkbox"
+                name="checklist_item"
+                value="{{ item.id }}"
+                {% if item.is_done %}checked{% endif %}
+                {% if readonly %}disabled{% endif %}
+              >
+              <span class="hygiene-line-body">
+                <strong>{{ item.label }}</strong>
+                <span>
+                  <em class="cadence cadence-{{ definition.cadence }}">{{ definition.get_cadence_display }}</em>
+                  {% if item.is_done and readonly %} · urađeno{% elif not readonly %} · označi kada uradiš{% endif %}
+                </span>
+              </span>
+            </label>
+          {% endfor %}
+        </div>
+      {% endif %}
+
+      {% if show_note %}
+        <label class="form-row hygiene-note">
+          <span>Napomena{% if note_required and not readonly %} *{% endif %}</span>
+          <textarea name="note" rows="3" {% if readonly %}disabled{% endif %}>{{ note }}</textarea>
+        </label>
+      {% endif %}
+
+      <div class="hygiene-actions">
+        {% if can_reopen %}
+          <button class="button" type="submit" name="action" value="reopen">Ponovo otvori</button>
+        {% elif can_complete %}
+          <button class="button button-ghost" type="submit" name="action" value="save">Sačuvaj</button>
+          <button class="button" type="submit" name="action" value="complete">Završi proveru</button>
+        {% elif not readonly %}
+          <button class="button button-ghost" type="submit" name="action" value="save">Sačuvaj</button>
+        {% endif %}
+        <a class="button button-ghost" href="{{ history_url }}">Istorija</a>
+      </div>
+    </form>
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,113 @@
+{% extends 'base.html' %}
+
+{% block title %}Nalog · HACCP{% endblock %}
+
+{% block content %}
+<section class="section">
+  <div class="wrap narrow-read account-page">
+    <header class="account-hero">
+      <span class="account-avatar" aria-hidden="true">{{ profile_initials }}</span>
+      <div class="account-hero-text">
+        <h1>{{ profile_name }}</h1>
+        <p class="muted-inline">{{ role_label }}{% if active_location %} · {{ active_location.name }}{% endif %}</p>
+      </div>
+      <button
+        class="general-icon-btn account-edit-btn"
+        type="button"
+        data-open-modal="edit-profile"
+        aria-label="Izmeni profil"
+        title="Izmeni"
+      >
+        {% include 'partials/icon.html' with name='pencil' css='btn-icon' %}
+      </button>
+    </header>
+
+    {% if is_impersonating %}
+      <p class="account-banner warn-note">
+        Pregled kao ovaj nalog. Pravi admin:
+        <strong>{{ impersonator.get_full_name|default:impersonator.username }}</strong>.
+      </p>
+    {% endif %}
+
+    <section class="account-panel" aria-labelledby="profile-heading">
+      <h2 id="profile-heading" class="account-panel-title">Osnovni podaci</h2>
+      <ul class="account-fields">
+        <li>
+          <span>Korisničko ime</span>
+          <strong>{{ request.user.username }}</strong>
+        </li>
+        <li>
+          <span>Ime i prezime</span>
+          <strong>{{ profile_name }}</strong>
+        </li>
+        <li>
+          <span>E-pošta</span>
+          <strong>{% if request.user.email %}{{ request.user.email }}{% else %}—{% endif %}</strong>
+        </li>
+        <li>
+          <span>Telefon</span>
+          <strong>{% if request.user.phone %}{{ request.user.phone }}{% else %}—{% endif %}</strong>
+        </li>
+      </ul>
+    </section>
+
+    <section class="account-panel" aria-labelledby="access-heading">
+      <h2 id="access-heading" class="account-panel-title">Pristup</h2>
+      <ul class="account-fields">
+        <li>
+          <span>Uloga</span>
+          <strong>{{ role_label }}</strong>
+        </li>
+        <li>
+          <span>Obuhvat</span>
+          <strong>{{ role_scope }}</strong>
+        </li>
+        {% if active_location %}
+          <li>
+            <span>Aktivna lokacija</span>
+            <strong>{{ active_location.name }}</strong>
+          </li>
+          <li>
+            <span>Prava</span>
+            <strong>{{ access_label }}</strong>
+          </li>
+        {% endif %}
+      </ul>
+      <p class="account-access-detail">{{ access_detail }}</p>
+    </section>
+
+    <p class="account-review-note">
+      Pregled propusta („Čeka pregled“) potvrđuje drugo odgovorno lice — ne možeš potvrditi sopstveno objašnjenje.
+    </p>
+
+    <dialog class="modal" id="edit-profile" aria-labelledby="edit-profile-title"{% if form.errors %} data-open{% endif %}>
+      <div class="modal-card">
+        <header class="modal-head">
+          <h2 id="edit-profile-title">Izmeni profil</h2>
+          <p class="lede">Osnovni podaci naloga. Korisničko ime ostaje isto.</p>
+        </header>
+        <form method="post" class="modal-form" novalidate>
+          {% csrf_token %}
+          <div class="modal-body stack-form">
+            <div class="form-row">
+              <label>Korisničko ime</label>
+              <input class="input" type="text" value="{{ request.user.username }}" disabled>
+            </div>
+            {% for field in form %}
+              <div class="form-row{% if field.name == 'first_name' or field.name == 'last_name' %} form-row-half{% endif %}">
+                <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                {{ field }}
+                {{ field.errors }}
+              </div>
+            {% endfor %}
+          </div>
+          <div class="modal-actions">
+            <button class="button" type="submit">Sačuvaj profil</button>
+            <button class="button button-ghost" type="button" data-close-modal>Otkaži</button>
+          </div>
+        </form>
+      </div>
+    </dialog>
+  </div>
+</section>
+{% endblock %}

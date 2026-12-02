@@ -8,6 +8,8 @@ def can_view_as(actor, target):
         return False
     if target is None or not getattr(target, 'is_authenticated', True):
         return False
+    if not getattr(target, 'is_active', False):
+        return False
     if not target.organization_id:
         return False
     if is_platform_admin(target):

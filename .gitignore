@@ -2,6 +2,7 @@
 __pycache__/
 *.py[cod]
 db.sqlite3
+db.sqlite3.backup*
 staticfiles/
 media/
 .idea/
@@ -11,3 +12,4 @@ media/
 backups/
 passenger_wsgi.py
 .tmp*
+tmp_*.txt

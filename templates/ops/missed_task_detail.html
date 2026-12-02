@@ -99,6 +99,8 @@
           <button type="submit" class="button">Označi kao razmotreno</button>
         </form>
       </section>
+    {% elif review_blocked_reason %}
+      <p class="account-review-note missed-review-note">{{ review_blocked_reason }}</p>
     {% endif %}
 
     {% if events %}

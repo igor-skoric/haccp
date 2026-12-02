@@ -4,22 +4,61 @@
 
 {% block content %}
 <section class="section">
-  <div class="wrap narrow-read">
+  <div class="wrap">
     <h1>Podešavanja</h1>
     <div class="settings-list">
+      <a class="settings-account-row" href="{% url 'account' %}">
+        <span class="row-main">
+          <span class="account-avatar account-avatar-sm" aria-hidden="true">{{ profile_initials }}</span>
+          <span class="settings-account-text">
+            <strong>{{ profile_name }}</strong>
+            <span class="settings-account-role">{{ profile_role }}</span>
+          </span>
+        </span>
+        <span>Nalog</span>
+      </a>
       {% if can_pick_org %}
         <a href="{% url 'platform_clients' %}">
-          <strong>Klijenti</strong>
+          <span class="row-main">
+            {% include 'partials/icon.html' with name='building' %}
+            <strong>Klijenti</strong>
+          </span>
         </a>
       {% endif %}
       {% if can_configure or can_pick_org %}
         <a href="{{ config_url }}">
-          <strong>Konfiguracija</strong>
+          <span class="row-main">
+            {% include 'partials/icon.html' with name='sliders' %}
+            <strong>Konfiguracija</strong>
+          </span>
         </a>
       {% endif %}
+      {% if company %}
+        <a href="{{ locations_url }}">
+          <span class="row-main">
+            {% include 'partials/icon.html' with name='pin' %}
+            <strong>Lokacije</strong>
+          </span>
+          <span>{% if locations|length == 1 %}1 lokacija{% else %}{{ locations|length }} lokacije{% endif %}</span>
+        </a>
+      {% endif %}
+      {% if can_manage_users and users_url %}
+        <a href="{{ users_url }}">
+          <span class="row-main">
+            {% include 'partials/icon.html' with name='users' %}
+            <strong>Korisnici i pristup</strong>
+          </span>
+          <span>Članovi tima</span>
+        </a>
+      {% endif %}
+    </div>
+    <div class="settings-list">
       <form method="post" action="{% url 'logout' %}">
         {% csrf_token %}
-        <button class="settings-logout" type="submit">Odjava</button>
+        <button class="settings-logout" type="submit">
+          {% include 'partials/icon.html' with name='logout' %}
+          Odjava
+        </button>
       </form>
     </div>
   </div>

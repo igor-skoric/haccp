@@ -15,8 +15,28 @@
       </div>
     </header>
 
+    <div class="stat-row summary-stats today-stats" aria-label="Pregled dana">
+      <a class="stat" href="{% url 'tasks' %}">
+        <span class="stat-k">
+          {% include 'partials/icon.html' with name='tasks' css='stat-k-icon' %}
+          Zadaci danas
+        </span>
+        <strong>{{ duties_count }}</strong>
+      </a>
+      <a class="stat{% if temp_status.tone == 'bad' %} stat-bad{% elif temp_status.tone == 'warn' %} stat-warn{% elif temp_status.tone == 'ok' %} stat-ok{% endif %}" href="{% url 'temperatures' %}">
+        <span class="stat-k">
+          {% include 'partials/icon.html' with name='thermometer' css='stat-k-icon' %}
+          {{ temp_status.label }}
+        </span>
+        <strong>{{ temp_status.value }}</strong>
+      </a>
+    </div>
+
     {% if attention %}
       <section class="today-attention today-attention-{{ attention.primary.tone }}" aria-label="Potrebna pažnja">
+        <span class="today-attention-icon" aria-hidden="true">
+          {% include 'partials/icon.html' with name='alert' css='today-attention-icon-svg' %}
+        </span>
         <div class="today-attention-body">
           <span class="today-attention-k">Potrebna pažnja</span>
           <strong class="today-attention-title">{{ attention.primary.title }}</strong>
@@ -31,24 +51,18 @@
       </section>
     {% endif %}
 
-    <div class="stat-row summary-stats today-stats" aria-label="Pregled dana">
-      <a class="stat" href="{% url 'tasks' %}">
-        <span class="stat-k">Zadaci danas</span>
-        <strong>{{ duties_count }}</strong>
-      </a>
-      <a class="stat{% if temp_status.tone == 'bad' %} stat-bad{% elif temp_status.tone == 'warn' %} stat-warn{% elif temp_status.tone == 'ok' %} stat-ok{% endif %}" href="{% url 'temperatures' %}">
-        <span class="stat-k">{{ temp_status.label }}</span>
-        <strong>{{ temp_status.value }}</strong>
-      </a>
-    </div>
-
     <section class="today-card today-next" aria-labelledby="today-next-heading">
       <div class="today-card-head">
-        <h2 id="today-next-heading">Sledeća obaveza</h2>
+        <div class="today-card-title-row">
+          <span class="today-card-icon" aria-hidden="true">
+            {% include 'partials/icon.html' with name='tasks' css='today-card-icon-svg' %}
+          </span>
+          <h2 id="today-next-heading">Sledeća obaveza</h2>
+        </div>
       </div>
       {% if next_task %}
         <div class="task-list today-next-list">
-          {% include 'ops/_task_row.html' with task=next_task next='today' from_key=from_key %}
+          {% include 'ops/_task_row.html' with task=next_task next='today' from_key=from_key duty_detail=False can_configure=can_configure %}
         </div>
         {% if more_duties %}
           <a class="today-card-more" href="{% url 'tasks' %}">Još {{ more_duties }} obaveza</a>
@@ -60,7 +74,12 @@
 
     <a class="today-card today-temps" href="{% url 'temperatures' %}">
       <div class="today-card-head">
-        <h2 id="today-temps-heading">Temperature</h2>
+        <div class="today-card-title-row">
+          <span class="today-card-icon" aria-hidden="true">
+            {% include 'partials/icon.html' with name='thermometer' css='today-card-icon-svg' %}
+          </span>
+          <h2 id="today-temps-heading">Temperature</h2>
+        </div>
         <span class="today-card-go">Sve pozicije</span>
       </div>
       <p class="today-temps-summary{% if temp_status.tone == 'bad' %} is-bad{% elif temp_status.tone == 'warn' %} is-warn{% elif temp_status.tone == 'ok' %} is-ok{% endif %}">
@@ -69,6 +88,9 @@
       {% if temp_status.show_measured %}
         <p class="today-card-foot muted-inline">
           Danas izmereno {{ measured_today }}/{{ spots_total }}
+          {% if temp_status.last_reading_at %}
+            · poslednje merenje {{ temp_status.last_reading_at|date:"d.m. H:i" }}
+          {% endif %}
         </p>
       {% endif %}
     </a>
@@ -76,12 +98,17 @@
     {% if missed_count %}
       <a class="today-card today-missed" href="{% url 'tasks' %}?tab=missed">
         <div class="today-card-head">
-          <h2 id="today-missed-heading">Zaostale obaveze</h2>
-          <span class="today-card-go">Otvori listu</span>
+          <div class="today-card-title-row">
+            <span class="today-card-icon" aria-hidden="true">
+              {% include 'partials/icon.html' with name='clipboard' css='today-card-icon-svg' %}
+            </span>
+            <h2 id="today-missed-heading">Zaostale obaveze</h2>
+          </div>
+          <span class="today-card-go">Evidentiraj</span>
         </div>
         <p class="today-missed-summary">
-          Zaostalo {{ missed_count }}.
-          Naknadni unos nije dostupan za propuštene periodične obaveze.
+          {{ missed_count }} bez razloga.
+          Evidentiraj razlog da skineš sa današnjeg pregleda.
         </p>
       </a>
     {% endif %}

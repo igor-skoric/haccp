@@ -1,0 +1,131 @@
+<dialog class="modal sheet-modal receiving-session-modal" id="receiving-session"{% if receiving_session_open %} data-open{% endif %} aria-labelledby="receiving-session-title">
+  <div class="modal-card sheet-modal-card receiving-session-card">
+    <header class="modal-head receiving-session-head">
+      <p class="eyebrow">OB-15</p>
+      <h2 id="receiving-session-title">Prijem sirovina</h2>
+      {% if receiving_session %}
+        <p class="lede">{{ receiving_session.received_on|date:"d.m.Y" }} · dodaj namirnice jednu po jednu</p>
+      {% else %}
+        <p class="lede">Dodaj namirnice jednu po jednu.</p>
+      {% endif %}
+    </header>
+
+    <div class="modal-body">
+      {% if receiving_session_lines %}
+        <div class="receiving-lines receiving-session-lines">
+          {% for item in receiving_session_lines %}
+            <article class="receiving-line {% if item.visual_check == 'not_ok' or item.product_safety == 'not_ok' %}is-bad{% endif %}">
+              <strong>{{ item.raw_material|default:"—" }}</strong>
+              <span>{{ item.manufacturer|default:"—" }} · LOT {{ item.lot_number|default:"—" }} · {{ item.quantity|default:"—" }}</span>
+              <span>
+                Vizuelno: {% if item.visual_check == 'ok' %}ispravno{% elif item.visual_check == 'not_ok' %}neispravno{% else %}—{% endif %}
+                · Bezbednost: {% if item.product_safety == 'ok' %}ispravno{% elif item.product_safety == 'not_ok' %}neispravno{% else %}—{% endif %}
+              </span>
+              {% if item.note %}<span>{{ item.note }}</span>{% endif %}
+            </article>
+          {% endfor %}
+        </div>
+      {% else %}
+        <p class="lede receiving-session-empty">Još nema unetih namirnica.</p>
+      {% endif %}
+
+      {% if receiving_session %}
+        <form method="post" action="{% url 'receiving_detail' receiving_session.pk %}" class="stack-form receiving-session-form" id="receiving-add-line" novalidate>
+          {% csrf_token %}
+          <input type="hidden" name="from" value="{{ from_key|default:'tasks' }}">
+          <input type="hidden" name="action" value="add_line">
+          <input type="hidden" name="session" value="1">
+          <input type="hidden" name="next" value="{{ receiving_session_next|default:'tasks' }}">
+          <h3 class="receiving-session-form-title">Nova namirnica</h3>
+          {% for field in receiving_session_form %}
+            <div class="form-row{% if field.name != 'note' %} form-row-half{% endif %}">
+              <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+              {{ field }}
+              {{ field.errors }}
+            </div>
+          {% endfor %}
+        </form>
+      {% endif %}
+    </div>
+
+    {% if receiving_session %}
+      {% if receiving_session_lines %}
+        <form
+          method="post"
+          action="{% url 'receiving_detail' receiving_session.pk %}"
+          class="stack-form receiving-session-cancel-block"
+          id="receiving-session-cancel"
+          data-confirm-title="Otkaži prijem"
+          data-confirm-action="Otkaži"
+          data-confirm="Otkazati ovaj prijem? Stavke ostaju u istoriji kao otkazano."
+        >
+          {% csrf_token %}
+          <input type="hidden" name="from" value="{{ from_key|default:'tasks' }}">
+          <input type="hidden" name="action" value="cancel">
+          <input type="hidden" name="confirm_cancel" value="on">
+          <input type="hidden" name="session" value="1">
+          <input type="hidden" name="next" value="{{ receiving_session_next|default:'tasks' }}">
+          <div class="form-row">
+            <label for="id_session_cancel_reason">Razlog otkazivanja</label>
+            <input
+              class="input"
+              type="text"
+              name="cancellation_reason"
+              id="id_session_cancel_reason"
+              maxlength="255"
+              required
+              placeholder="npr. Otvoreno greškom"
+            >
+          </div>
+        </form>
+      {% endif %}
+      <div class="modal-actions receiving-session-actions">
+        <button class="button" type="submit" form="receiving-add-line">Dodaj</button>
+        <form method="post" action="{% url 'receiving_detail' receiving_session.pk %}" class="receiving-session-action">
+          {% csrf_token %}
+          <input type="hidden" name="from" value="{{ from_key|default:'tasks' }}">
+          <input type="hidden" name="action" value="complete">
+          <input type="hidden" name="session" value="1">
+          <input type="hidden" name="next" value="{{ receiving_session_next|default:'tasks' }}">
+          <button class="button" type="submit"{% if not receiving_session_lines %} disabled{% endif %}>Gotovo</button>
+        </form>
+        <a class="button button-ghost" href="{{ receiving_session_dismiss_url }}">Kasnije</a>
+        {% if receiving_session_lines %}
+          <button
+            class="general-icon-btn is-danger"
+            type="submit"
+            form="receiving-session-cancel"
+            aria-label="Otkaži prijem"
+            title="Otkaži prijem"
+          >
+            {% include 'partials/icon.html' with name='trash' css='btn-icon' %}
+          </button>
+        {% else %}
+          <form
+            method="post"
+            action="{% url 'receiving_detail' receiving_session.pk %}"
+            class="receiving-session-action receiving-session-danger"
+            data-confirm-title="Obriši prijem"
+            data-confirm-action="Obriši"
+            data-confirm="Obrisati ovaj prazan prijem?"
+          >
+            {% csrf_token %}
+            <input type="hidden" name="from" value="{{ from_key|default:'tasks' }}">
+            <input type="hidden" name="action" value="cancel">
+            <input type="hidden" name="confirm_cancel" value="on">
+            <input type="hidden" name="session" value="1">
+            <input type="hidden" name="next" value="{{ receiving_session_next|default:'tasks' }}">
+            <button
+              class="general-icon-btn is-danger"
+              type="submit"
+              aria-label="Obriši prijem"
+              title="Obriši prijem"
+            >
+              {% include 'partials/icon.html' with name='trash' css='btn-icon' %}
+            </button>
+          </form>
+        {% endif %}
+      </div>
+    {% endif %}
+  </div>
+</dialog>

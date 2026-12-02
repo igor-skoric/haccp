@@ -4,6 +4,7 @@ from django.contrib.auth.decorators import login_required
 from django.shortcuts import render
 
 from accounts.models import User
+from organizations.access import has_membership, membership_grants
 
 
 def is_platform_admin(user):
@@ -13,24 +14,32 @@ def is_platform_admin(user):
     )
 
 
+def _legacy_org_role(user, tenant, roles):
+    return user.organization_id == tenant.pk and user.role in roles
+
+
 def can_operate(user, tenant):
     if tenant is None or not getattr(user, 'is_authenticated', False):
         return False
-    if user.organization_id == tenant.pk and user.role in (User.Role.OWNER, User.Role.STAFF):
-        return True
     if user.organization_id is None and is_platform_admin(user):
         return True
-    return False
+    if has_membership(user):
+        return membership_grants(user, tenant, configure=False)
+    return _legacy_org_role(
+        user,
+        tenant,
+        (User.Role.OWNER, User.Role.MANAGER, User.Role.STAFF),
+    )
 
 
 def can_configure(user, tenant):
     if tenant is None or not getattr(user, 'is_authenticated', False):
         return False
-    if user.organization_id == tenant.pk and user.role == User.Role.OWNER:
-        return True
     if user.organization_id is None and is_platform_admin(user):
         return True
-    return False
+    if has_membership(user):
+        return membership_grants(user, tenant, configure=True)
+    return _legacy_org_role(user, tenant, (User.Role.OWNER, User.Role.MANAGER))
 
 
 def can_manage_members(user, tenant):

@@ -117,7 +117,10 @@ class HygieneUxTests(TestCase):
         payload = {'action': 'complete', 'note': 'ok'}
         for line in self.check.lines.filter(is_required=True):
             payload[f'line_{line.pk}'] = 'on'
-        response = self.client.post(reverse('hygiene_detail', args=[self.check.pk]), payload)
+        with patch('django.utils.timezone.now', return_value=NOW), patch(
+            'django.utils.timezone.localdate', return_value=DAY,
+        ):
+            response = self.client.post(reverse('hygiene_detail', args=[self.check.pk]), payload)
         self.assertEqual(response.status_code, 302)
         self.check.refresh_from_db()
         self.assertEqual(self.check.status, HygieneCheck.Status.DONE)
@@ -135,6 +138,8 @@ class HygieneUxTests(TestCase):
         self.assertEqual(occurrence.hygiene_check_id, self.check.pk)
 
     def test_periodic_lines_can_still_be_marked(self):
+        with self.at_now():
+            self.client.get(reverse('today'))
         weekly = self.check.lines.get(cadence=HygieneLine.Cadence.WEEKLY)
         payload = {
             'action': 'save',
@@ -143,7 +148,10 @@ class HygieneUxTests(TestCase):
         }
         for line in self.check.lines.filter(is_required=True)[:2]:
             payload[f'line_{line.pk}'] = 'on'
-        response = self.client.post(reverse('hygiene_detail', args=[self.check.pk]), payload)
+        with patch('django.utils.timezone.now', return_value=NOW), patch(
+            'django.utils.timezone.localdate', return_value=DAY,
+        ):
+            response = self.client.post(reverse('hygiene_detail', args=[self.check.pk]), payload)
         self.assertEqual(response.status_code, 302)
         weekly.refresh_from_db()
         self.assertTrue(weekly.is_done)

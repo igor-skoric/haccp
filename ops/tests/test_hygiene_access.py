@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -5,7 +7,7 @@ from django.utils import timezone
 from accounts.models import User
 from ops.hygiene import seed_lines
 from ops.models import HygieneCheck, TaskOccurrence
-from ops.scheduling import assign_organization_tasks
+from ops.scheduling import assign_organization_tasks, ensure_occurrences
 from ops.temperatures import ensure_cold_spots, record_temperature
 from organizations.models import Industry, Organization
 
@@ -13,7 +15,10 @@ from organizations.models import Industry, Organization
 class HygieneAccessTests(TestCase):
     @classmethod
     def setUpTestData(cls):
-        industry = Industry.objects.create(code='pekara', name='Pekara')
+        industry, _ = Industry.objects.get_or_create(
+            code='pekara',
+            defaults={'name': 'Pekara'},
+        )
         cls.org_a = Organization.objects.create(name='Pekara A', industry=industry)
         cls.org_b = Organization.objects.create(name='Pekara B', industry=industry)
         cls.staff_a = User.objects.create_user(
@@ -30,9 +35,12 @@ class HygieneAccessTests(TestCase):
             organization=cls.org_a,
             role=User.Role.OWNER,
         )
+        cls.work_date = timezone.localdate()
+        assign_organization_tasks(cls.org_a, on_date=cls.work_date)
+        ensure_occurrences(cls.org_a, today=cls.work_date)
         cls.check = HygieneCheck.objects.create(
             organization=cls.org_a,
-            work_date=timezone.localdate(),
+            work_date=cls.work_date,
             created_by=cls.staff_a,
         )
         seed_lines(cls.check)
@@ -66,10 +74,11 @@ class HygieneAccessTests(TestCase):
         payload = {'action': 'complete', 'note': 'gotovo'}
         for line in self.check.lines.filter(is_required=True):
             payload[f'line_{line.pk}'] = 'on'
-        response = self.client.post(
-            reverse('hygiene_detail', args=[self.check.pk]),
-            payload,
-        )
+        with patch('django.utils.timezone.localdate', return_value=self.work_date):
+            response = self.client.post(
+                reverse('hygiene_detail', args=[self.check.pk]),
+                payload,
+            )
         self.assertEqual(response.status_code, 302)
         self.check.refresh_from_db()
         self.assertEqual(self.check.status, HygieneCheck.Status.DONE)

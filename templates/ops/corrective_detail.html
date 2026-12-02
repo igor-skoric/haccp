@@ -14,6 +14,22 @@
       </div>
       <p class="episode-hero-sub">OB-01 · {{ source_label }}</p>
       <p class="episode-ack-line">Uočeno {{ action.detected_at|date:"d.m.Y. H:i" }}</p>
+      {% if source_episode %}
+        <p class="episode-ack-line">
+          Izvorni alarm:
+          <a class="quiet-link" href="{% url 'alarm_episode_detail' source_episode.pk %}">
+            {{ source_episode.cold_spot }} · {{ source_episode.get_type_display }}
+          </a>
+        </p>
+      {% endif %}
+      {% if source_receipt %}
+        <p class="episode-ack-line">
+          Izvorni prijem:
+          <a class="quiet-link" href="{% url 'receiving_detail' source_receipt.pk %}">
+            OB-15 · {{ source_receipt.received_on|date:"d.m.Y" }}
+          </a>
+        </p>
+      {% endif %}
     </header>
 
     <dl class="episode-facts" aria-label="Trenutno stanje">

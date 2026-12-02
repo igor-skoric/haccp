@@ -92,6 +92,7 @@ def _active_episodes_by_spot(organization, parameter: str):
             parameter=parameter,
             triggered_at__isnull=False,
             recovered_at__isnull=True,
+            administratively_closed_at__isnull=True,
         )
         .select_related('cold_spot')
         .order_by('started_at', 'pk')
@@ -155,10 +156,14 @@ def _card_for_spot(
         reverse('temperature_spot_history', args=[spot.pk])
         + f'?period=24h&parameter={parameter}'
     )
+    room_name = spot.room.name if spot.room_id else (spot.group_name or '')
+    room_key = str(spot.room_id) if spot.room_id else _group_key(spot.group_name)
     base = {
         'id': spot.pk,
         'name': str(spot),
-        'group_name': spot.group_name,
+        'group_name': room_name,
+        'group_key': room_key,
+        'room_id': spot.room_id,
         'label': spot.label,
         'parameter': parameter,
         'parameter_label': parameter_label(parameter),
@@ -286,7 +291,78 @@ def _card_for_spot(
     }
 
 
-def temperature_board(organization, *, parameter=None, today=None, now=None):
+def _group_key(group_name: str) -> str:
+    text = (group_name or '').strip()
+    return text.casefold() if text else '_'
+
+
+def _group_label(group_name: str) -> str:
+    text = (group_name or '').strip()
+    return text or 'Bez prostorije'
+
+
+def _group_sections(cards, *, active_group='', known_keys=None):
+    """Filtriraj i grupiši kartice po prostoriji (Room / group_key).
+
+    ``known_keys`` — dozvoljeni ključevi filtera (npr. pk prostorija objekta).
+    Omogućava filter na praznu prostoriju (0 pozicija) bez pada na „Sve“.
+    """
+    active = (active_group or '').strip()
+    known = set(known_keys or ())
+    ordered = []
+    buckets = {}
+    for card in cards:
+        key = card.get('group_key') or _group_key(card.get('group_name') or '')
+        label = _group_label(card.get('group_name') or '')
+        if key not in buckets:
+            section = {'key': key, 'label': label, 'cards': []}
+            buckets[key] = section
+            ordered.append(section)
+        buckets[key]['cards'].append(card)
+
+    groups = [
+        {'key': item['key'], 'label': item['label'], 'count': len(item['cards'])}
+        for item in ordered
+    ]
+    if active and active in buckets:
+        sections = [buckets[active]]
+    elif active and active in known:
+        sections = []
+    else:
+        sections = ordered
+        active = ''
+    return groups, sections, active
+
+
+def room_filter_options(organization, board):
+    """Opcije filtera: Sve + prostorije objekta + Bez prostorije / legacy grupe."""
+    count_map = {g['key']: g['count'] for g in board.get('groups') or []}
+    total = (board.get('counts') or {}).get('total', 0)
+    options = [{'key': '', 'label': 'Sve prostorije', 'count': total}]
+    seen = set()
+    if organization is not None:
+        for room in organization.rooms.order_by('sort_order', 'name', 'pk'):
+            key = str(room.pk)
+            options.append({
+                'key': key,
+                'label': room.name,
+                'count': count_map.get(key, 0),
+            })
+            seen.add(key)
+    for group in board.get('groups') or []:
+        key = group['key']
+        if key in seen:
+            continue
+        options.append({
+            'key': key,
+            'label': group['label'],
+            'count': group['count'],
+        })
+        seen.add(key)
+    return options
+
+
+def temperature_board(organization, *, parameter=None, group=None, known_group_keys=None, today=None, now=None):
     """Kartice + summary za ekran Temperature."""
     if today is None:
         today = task_clock_date()
@@ -306,6 +382,9 @@ def temperature_board(organization, *, parameter=None, today=None, now=None):
         'parameter': param,
         'show_humidity_tab': show_humidity_tab,
         'cards': [],
+        'groups': [],
+        'sections': [],
+        'active_group': '',
         'counts': {'ok': 0, 'alarm': 0, 'missing': 0, 'out_of_range': 0, 'total': 0},
         'summary': [
             {'key': 'ok', 'label': 'Normalno', 'count': 0},
@@ -361,11 +440,20 @@ def temperature_board(organization, *, parameter=None, today=None, now=None):
     # Ručni objekat → „Nema današnjeg merenja“; inače kraće „Nema merenja“.
     any_monitoring = any(spot.monitoring_enabled for spot in spots)
     missing_label = 'Nema merenja' if any_monitoring else 'Nema današnjeg merenja'
+    known = set(known_group_keys or ())
+    groups, sections, active_group = _group_sections(
+        cards,
+        active_group=group or '',
+        known_keys=known,
+    )
 
     return {
         'parameter': param,
         'show_humidity_tab': show_humidity_tab,
         'cards': cards,
+        'groups': groups,
+        'sections': sections,
+        'active_group': active_group,
         'counts': counts,
         'summary': [
             {'key': 'ok', 'label': 'Normalno', 'count': counts['ok']},

@@ -61,7 +61,9 @@ class CorrectiveActionUITests(TestCase):
         CorrectiveActionEvent.objects.filter(
             corrective_action__organization__in=(self.org, self.org_b),
         ).delete()
-        CorrectiveAction.objects.filter(organization__in=(self.org, self.org_b)).delete()
+        CorrectiveAction.objects.filter(
+            organization__in=(self.org, self.org_b),
+        ).unsafe_hard_delete()
         self.client.force_login(self.staff)
 
     def _due(self, days=2):

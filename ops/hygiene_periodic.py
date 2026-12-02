@@ -1,18 +1,23 @@
-"""Katalog, aktivacija i izvršenje periodičnih OB-11 obaveza (NP/MP).
+"""Periodični higijenski zadaci t2w/t2m (H3: CONFIRM + checklist).
 
-t2w nasledjuje stari t4 confirm. complete_hygiene_periodic završava tekuću
-t2w/t2m pojavu bez diranja dnevnog HygieneCheck / HygieneLine.
+Aktivacija i katalog ostaju ovde. Završavanje ide kroz ops.custom_tasks
+(isti tok kao custom checklist). One-click bez stavki nije dozvoljen.
+OB-11 / HygieneCheck se ne dira.
 """
 
 from datetime import timedelta
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
-from django.utils import timezone
 
-from accounts.permissions import can_operate
-from ops.models import OrganizationTask, TaskDefinition, TaskOccurrence, task_clock_date
-from ops.scheduling import BELGRADE
+from accounts.permissions import can_configure, can_operate
+from ops.models import (
+    OrganizationTask,
+    TaskDefinition,
+    TaskDefinitionChecklistItem,
+    TaskOccurrence,
+    task_clock_date,
+)
 from ops.task_catalog import CATALOG
 
 WEEKLY_HYGIENE_CODE = 't2w'
@@ -20,7 +25,16 @@ MONTHLY_HYGIENE_CODE = 't2m'
 T4_CODE = 't4'
 T4_SUCCESSOR_CODE = WEEKLY_HYGIENE_CODE
 PERIODIC_HYGIENE_CODES = (WEEKLY_HYGIENE_CODE, MONTHLY_HYGIENE_CODE)
-PERIODIC_LINE_CODES = frozenset({'hladnjaci', 'prostor'})
+
+# Početni predlog stavki (vlasnik ih menja u podešavanjima). Iz postojećih NP/MP labela.
+DEFAULT_PERIODIC_CHECKLIST = {
+    WEEKLY_HYGIENE_CODE: (
+        'Detaljno čišćenje rashladnih uređaja',
+    ),
+    MONTHLY_HYGIENE_CODE: (
+        'Ceo prostor — generalno čišćenje',
+    ),
+}
 
 
 def catalog_item(code):
@@ -31,16 +45,12 @@ def catalog_item(code):
 
 
 def ensure_periodic_hygiene_definitions():
-    """Idempotentno upiše t2w/t2m u katalog (živi modeli)."""
-    from documents.models import DocumentTemplate
-
+    """Idempotentno upiše t2w/t2m kao CONFIRM + podrazumevanu checklistu."""
     for code in PERIODIC_HYGIENE_CODES:
         item = catalog_item(code)
-        document = None
-        if item['document_code']:
-            document = DocumentTemplate.objects.filter(code=item['document_code']).first()
-        TaskDefinition.objects.update_or_create(
+        definition, _created = TaskDefinition.objects.update_or_create(
             code=item['code'],
+            organization=None,
             defaults={
                 'title': item['title'],
                 'kind': item['kind'],
@@ -48,14 +58,35 @@ def ensure_periodic_hygiene_definitions():
                 'weekday': item['weekday'],
                 'monthday': item['monthday'],
                 'due_time': item['due_time'],
-                'document': document,
+                'document': None,
                 'record_key': item['record_key'],
                 'hygiene_line_code': item['hygiene_line_code'],
                 'auto_key': item['auto_key'],
                 'sort_order': item['sort_order'],
                 'is_active': True,
+                'note_policy': TaskDefinition.NotePolicy.NONE,
             },
         )
+        _ensure_platform_checklist(definition, code)
+    return None
+
+
+def _ensure_platform_checklist(definition, code):
+    if TaskDefinitionChecklistItem.objects.filter(
+        definition=definition,
+        organization__isnull=True,
+    ).exists():
+        return
+    labels = DEFAULT_PERIODIC_CHECKLIST.get(code) or ()
+    TaskDefinitionChecklistItem.objects.bulk_create([
+        TaskDefinitionChecklistItem(
+            definition=definition,
+            organization=None,
+            label=label,
+            sort_order=index * 10,
+        )
+        for index, label in enumerate(labels)
+    ])
 
 
 def default_enabled_for_definition(definition):
@@ -108,7 +139,7 @@ def _retire_t4(organization, on_date):
 
 def _activate_periodic(organization, code, on_date):
     """Uključi NP/MP od on_date; active_from i otvoreni prozor počinju tog dana."""
-    definition = TaskDefinition.objects.get(code=code)
+    definition = TaskDefinition.objects.get(code=code, organization=None)
     org_task, created = OrganizationTask.objects.get_or_create(
         organization=organization,
         definition=definition,
@@ -156,13 +187,7 @@ def activation_windows(organization, code):
 def is_hygiene_periodic_definition(definition) -> bool:
     if definition is None:
         return False
-    if definition.code in PERIODIC_HYGIENE_CODES:
-        return True
-    return (
-        definition.record_key == 'hygiene'
-        and bool(definition.hygiene_line_code)
-        and definition.hygiene_line_code in PERIODIC_LINE_CODES
-    )
+    return definition.code in PERIODIC_HYGIENE_CODES
 
 
 def organization_task_active_on(org_task, day) -> bool:
@@ -205,52 +230,87 @@ def organization_task_covers_period(org_task, period_start, period_end) -> bool:
     return False
 
 
-def _require_operate(user, organization):
-    if organization is None or not can_operate(user, organization):
-        raise PermissionDenied('Nemaš pravo rada na ovom objektu.')
+def checklist_template_for(definition, organization):
+    """Šablon stavki za snapshot: org override ako je uključen, inače platform default."""
+    if definition is None:
+        return []
+    base = TaskDefinitionChecklistItem.objects.filter(definition=definition)
+    if definition.organization_id is not None:
+        return list(base.filter(organization__isnull=True).order_by('sort_order', 'pk'))
+    if organization is not None:
+        org_task = OrganizationTask.objects.filter(
+            organization=organization,
+            definition=definition,
+        ).first()
+        if org_task is not None and org_task.checklist_override:
+            return list(
+                base.filter(organization=organization).order_by('sort_order', 'pk')
+            )
+        org_rows = list(
+            base.filter(organization=organization).order_by('sort_order', 'pk')
+        )
+        if org_rows:
+            return org_rows
+    return list(base.filter(organization__isnull=True).order_by('sort_order', 'pk'))
+
+
+def replace_org_periodic_checklist(organization, actor, org_task, *, checklist_lines):
+    """Sačuvaj per-org checklistu za t2w/t2m (ne dira platform default)."""
+    if not can_configure(actor, organization):
+        raise PermissionDenied
+    if org_task.organization_id != organization.pk:
+        raise PermissionDenied
+    definition = org_task.definition
+    if not is_hygiene_periodic_definition(definition):
+        raise ValidationError('Samo t2w/t2m checklista se ovako uređuje.')
+    if definition.organization_id is not None:
+        raise ValidationError('Očekuje se katalog definicija.')
+
+    from ops.custom_tasks import _parse_checklist
+
+    labels = _parse_checklist(checklist_lines)
+    with transaction.atomic():
+        TaskDefinitionChecklistItem.objects.filter(
+            definition=definition,
+            organization=organization,
+        ).delete()
+        TaskDefinitionChecklistItem.objects.bulk_create([
+            TaskDefinitionChecklistItem(
+                definition=definition,
+                organization=organization,
+                label=label,
+                sort_order=index * 10,
+            )
+            for index, label in enumerate(labels)
+        ])
+        if not org_task.checklist_override:
+            org_task.checklist_override = True
+            org_task.save(update_fields=['checklist_override'])
+    return labels
 
 
 def complete_hygiene_periodic(organization, user, occurrence, *, when=None, today=None):
-    """Završi tekuću otvorenu NP/MP pojavu. Idempotentno čuva prvog izvršioca.
+    """H3: one-click zatvaranje nije dozvoljeno — potreban checklist tok."""
+    _ = when, today
+    if organization is None or not can_operate(user, organization):
+        raise PermissionDenied('Nemaš pravo rada na ovom objektu.')
+    from organizations.archiving import assert_organization_operational
+    assert_organization_operational(organization)
 
-    Ne dira HygieneCheck, HygieneLine, t4 ni druge pojave.
-    """
-    _require_operate(user, organization)
-    moment = when or timezone.now()
-    if today is None:
-        today = timezone.localtime(moment, BELGRADE).date()
     occurrence_id = occurrence.pk if hasattr(occurrence, 'pk') else int(occurrence)
-
-    with transaction.atomic():
-        locked = (
-            TaskOccurrence.objects
-            .select_for_update()
-            .select_related('organization_task__definition', 'organization')
-            .filter(pk=occurrence_id, organization=organization)
-            .first()
-        )
-        if locked is None:
-            raise ValidationError('Pojava nije pronađena na ovom objektu.')
-
-        definition = locked.organization_task.definition
-        if not is_hygiene_periodic_definition(definition):
-            raise ValidationError('Ova pojava nije nedeljna/mesečna higijenska kontrola.')
-
-        if locked.status == TaskOccurrence.Status.DONE:
-            return locked
-
-        if locked.status != TaskOccurrence.Status.OPEN:
-            raise ValidationError('Samo otvorena pojava se može završiti.')
-
-        if not (locked.period_start <= today <= locked.period_end):
-            raise ValidationError('Samo tekuća pojava se može završiti.')
-
-        org_task = locked.organization_task
-        if not organization_task_active_on(org_task, today):
-            raise ValidationError('Obaveza nije aktivna.')
-
-        locked.status = TaskOccurrence.Status.DONE
-        locked.done_by = user
-        locked.done_at = moment
-        locked.save(update_fields=['status', 'done_by', 'done_at'])
+    locked = (
+        TaskOccurrence.objects
+        .select_related('organization_task__definition')
+        .filter(pk=occurrence_id, organization=organization)
+        .first()
+    )
+    if locked is None:
+        raise ValidationError('Pojava nije pronađena na ovom objektu.')
+    if not is_hygiene_periodic_definition(locked.organization_task.definition):
+        raise ValidationError('Ova pojava nije nedeljna/mesečna higijenska kontrola.')
+    if locked.status == TaskOccurrence.Status.DONE:
         return locked
+    raise ValidationError(
+        'Periodična higijena se završava preko checkliste zadatka. '
+        'Označi sve stavke, zatim završi kontrolu.'
+    )

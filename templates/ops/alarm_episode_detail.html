@@ -6,15 +6,17 @@
 {% block content %}
 <section class="section">
   <div class="wrap narrow-read episode-detail">
-    <header class="episode-hero{% if detail.recovered_at %} is-recovered{% else %} is-active{% endif %}">
+    <header class="episode-hero{% if detail.is_administratively_closed or detail.recovered_at %} is-recovered{% else %} is-active{% endif %}">
       <div class="episode-hero-top">
         <h1>{{ detail.spot_name }}</h1>
-        {% if detail.recovered_at and detail.has_reaction %}
-          <span class="episode-state-pill episode-state-recovered">Oporavljeno · obrađeno</span>
+        {% if detail.is_administratively_closed %}
+          <span class="episode-state-pill episode-state-recovered">Administrativno zatvoren</span>
+        {% elif detail.recovered_at and detail.has_reaction %}
+          <span class="episode-state-pill episode-state-recovered">Rešeno</span>
         {% elif detail.recovered_at %}
-          <span class="episode-state-pill episode-state-recovered">Oporavljeno — čeka obradu</span>
+          <span class="episode-state-pill episode-state-recovered">Potrebna reakcija</span>
         {% else %}
-          <span class="episode-state-pill episode-state-active">Aktivno</span>
+          <span class="episode-state-pill episode-state-active">Aktivan alarm</span>
         {% endif %}
       </div>
       <p class="episode-hero-sub">
@@ -22,6 +24,11 @@
         · {{ detail.parameter_label }}
         · {{ detail.type_label }}
       </p>
+      {% if detail.is_administratively_closed %}
+        <p class="muted-inline">Zatvoreno bez temperaturne normalizacije — nije merenje u granicama.</p>
+      {% elif not detail.recovered_at and detail.has_reaction %}
+        <p class="muted-inline">Reakcija je evidentirana, ali temperaturno odstupanje još traje.</p>
+      {% endif %}
 
       {% if detail.show_values and detail.last_value != None %}
         <div class="episode-last-reading">
@@ -40,7 +47,7 @@
           {% if detail.acknowledged %}Potvrđeno{% else %}Nije potvrđeno{% endif %}
         </span>
         <span class="episode-flag{% if not detail.has_reaction %} is-pending{% endif %}">
-          {% if detail.has_reaction %}Reakcija evidentirana{% else %}Čeka reakciju{% endif %}
+          {% if detail.has_reaction %}Reakcija evidentirana{% else %}Bez reakcije{% endif %}
         </span>
         {% if chart_sources.simulation %}
           <span class="sim-badge" title="Nisu stvarna IoT merenja">Simulacija</span>
@@ -53,11 +60,12 @@
           {{ detail.acknowledged_by.get_full_name|default:detail.acknowledged_by }}
           · {{ detail.acknowledged_at|date:"d.m.Y. H:i" }}
         </p>
-      {% else %}
+      {% elif not detail.is_administratively_closed %}
         <form method="post" action="{% url 'alarm_episode_acknowledge' episode.pk %}" class="episode-ack-form">
           {% csrf_token %}
           <button type="submit" class="button">Potvrdi alarm</button>
         </form>
+        <p class="muted-inline">Potvrda znači da ste videli alarm, ne da ste preduzeli aktivnost.</p>
       {% endif %}
     </header>
 
@@ -111,12 +119,20 @@
       <div>
         <dt>Tehnički oporavak</dt>
         <dd>
-          {% if detail.recovered_at %}
+          {% if detail.is_administratively_closed %}
+            Nije temperaturno oporavljen
+          {% elif detail.recovered_at %}
             {{ detail.recovered_at|date:"d.m. H:i" }}
             {% if is_manual_episode %}<span class="muted-inline">(prvo merenje u granicama)</span>{% endif %}
-          {% else %}Još traje{% endif %}
+          {% else %}Još traje — aktivan alarm{% endif %}
         </dd>
       </div>
+      {% if detail.is_administratively_closed %}
+        <div>
+          <dt>Administrativno zatvaranje</dt>
+          <dd>{{ detail.administratively_closed_at|date:"d.m.Y. H:i" }}</dd>
+        </div>
+      {% endif %}
       <div>
         <dt>Trajanje</dt>
         <dd>{{ detail.duration }}</dd>
@@ -133,12 +149,88 @@
       {% endif %}
     </dl>
 
+    <section class="episode-reactions" aria-labelledby="ob01-heading">
+      <div class="block-head">
+        <h2 id="ob01-heading">Korektivna mera (OB-01)</h2>
+      </div>
+      <p class="muted-inline episode-react-hint">
+        Formalni nalog je odvojen od terenske reakcije i od temperaturnog oporavka.
+        Kreiranje OB-01 ne zatvara alarm.
+      </p>
+      {% if active_corrective %}
+        <article class="reaction-item">
+          <div class="alert-top">
+            <strong>{% if active_corrective.number %}{{ active_corrective.number }}{% else %}Nacrt{% endif %}</strong>
+            <span class="pill pill-wait">{{ active_corrective.get_status_display }}</span>
+          </div>
+          <p class="muted-inline">Aktivna mera povezana sa ovim alarmom.</p>
+          <a class="button button-ghost alert-btn-link" href="{% url 'corrective_detail' active_corrective.pk %}">Otvori OB-01</a>
+        </article>
+      {% elif can_create_corrective %}
+        <form method="post" action="{% url 'alarm_episode_create_corrective' episode.pk %}" class="stack-form">
+          {% csrf_token %}
+          <button type="submit" class="button">Kreiraj korektivnu meru (OB-01)</button>
+        </form>
+      {% endif %}
+      {% if linked_correctives %}
+        <div class="reaction-timeline" aria-label="Povezane OB-01 mere">
+          {% for ca in linked_correctives %}
+            {% if not active_corrective or ca.pk != active_corrective.pk %}
+              <article class="reaction-item">
+                <div class="alert-top">
+                  <strong>{% if ca.number %}{{ ca.number }}{% else %}Nacrt{% endif %}</strong>
+                  <span class="alert-time">{{ ca.get_status_display }} · {{ ca.detected_at|date:"d.m.Y. H:i" }}</span>
+                </div>
+                <a class="quiet-link" href="{% url 'corrective_detail' ca.pk %}">Pregled</a>
+              </article>
+            {% endif %}
+          {% endfor %}
+        </div>
+      {% endif %}
+    </section>
+
+    {% if detail.is_administratively_closed %}
+      <section class="episode-reactions" aria-labelledby="admin-close-heading">
+        <div class="block-head">
+          <h2 id="admin-close-heading">Administrativno zatvaranje</h2>
+        </div>
+        <p class="muted-inline episode-react-hint">
+          Ovo nije temperaturna normalizacija. Zapis je nepromenljiv.
+        </p>
+        <dl class="episode-facts">
+          <div>
+            <dt>Ovlašćeno lice</dt>
+            <dd>{{ detail.administratively_closed_by.get_full_name|default:detail.administratively_closed_by }}</dd>
+          </div>
+          <div>
+            <dt>Vreme</dt>
+            <dd>{{ detail.administratively_closed_at|date:"d.m.Y. H:i" }}</dd>
+          </div>
+          <div>
+            <dt>Razlog</dt>
+            <dd>{{ detail.administrative_closure_reason }}</dd>
+          </div>
+          <div>
+            <dt>Postupanje sa hranom</dt>
+            <dd>{{ detail.administrative_food_disposition }}</dd>
+          </div>
+          <div>
+            <dt>Preduzete aktivnosti</dt>
+            <dd>{{ detail.administrative_actions_taken }}</dd>
+          </div>
+        </dl>
+      </section>
+    {% endif %}
+
     <section class="episode-reactions" aria-labelledby="react-heading">
       <div class="block-head">
         <h2 id="react-heading">Reakcije zaposlenih</h2>
         <span class="muted-inline">{{ detail.reactions|length }}</span>
       </div>
-      <p class="muted-inline episode-react-hint">Evidencija šta je urađeno. Nije OB-01 i ne zatvara incident.</p>
+      <p class="muted-inline episode-react-hint">
+        Evidentiranje preduzete aktivnosti. Nije formalna OB-01 mera i ne zatvara alarm —
+        temperatura se smatra normalizovanom tek novim merenjem u granicama.
+      </p>
 
       {% if detail.reactions %}
         <div class="reaction-timeline">
@@ -154,16 +246,58 @@
         </div>
       {% endif %}
 
-      <form method="post" action="{% url 'alarm_episode_react' episode.pk %}" class="stack-form settings-detail episode-react-form" novalidate>
-        {% csrf_token %}
-        <div class="form-row">
-          <label for="{{ reaction_form.note.id_for_label }}">Nova reakcija</label>
-          {{ reaction_form.note }}
-          {{ reaction_form.note.errors }}
-        </div>
-        <button type="submit" class="button">Sačuvaj reakciju</button>
-      </form>
+      {% if not detail.is_administratively_closed %}
+        <form method="post" action="{% url 'alarm_episode_react' episode.pk %}" class="stack-form settings-detail episode-react-form" novalidate>
+          {% csrf_token %}
+          <div class="form-row">
+            <label for="{{ reaction_form.note.id_for_label }}">Nova reakcija</label>
+            {{ reaction_form.note }}
+            {{ reaction_form.note.errors }}
+          </div>
+          <button type="submit" class="button">Sačuvaj reakciju</button>
+        </form>
+      {% endif %}
     </section>
+
+    {% if can_admin_close %}
+      <section class="episode-reactions" aria-labelledby="admin-close-action-heading">
+        <div class="block-head">
+          <h2 id="admin-close-action-heading">Administrativno zatvori alarm</h2>
+        </div>
+        <p class="muted-inline episode-react-hint">
+          Sekundarna akcija za izuzetke (uklonjena / nepopravljiva oprema).
+          <strong>Nije</strong> zamena za kontrolno merenje u granicama i ne zatvara OB-01.
+        </p>
+        <form method="post" action="{% url 'alarm_episode_admin_close' episode.pk %}" class="stack-form settings-detail" novalidate>
+          {% csrf_token %}
+          <div class="form-row">
+            <label for="{{ admin_closure_form.reason.id_for_label }}">{{ admin_closure_form.reason.label }}</label>
+            {{ admin_closure_form.reason }}
+            {{ admin_closure_form.reason.errors }}
+          </div>
+          <div class="form-row">
+            <label for="{{ admin_closure_form.food_disposition.id_for_label }}">{{ admin_closure_form.food_disposition.label }}</label>
+            {{ admin_closure_form.food_disposition }}
+            {{ admin_closure_form.food_disposition.errors }}
+          </div>
+          <div class="form-row">
+            <label for="{{ admin_closure_form.actions_taken.id_for_label }}">{{ admin_closure_form.actions_taken.label }}</label>
+            {{ admin_closure_form.actions_taken }}
+            {{ admin_closure_form.actions_taken.errors }}
+          </div>
+          <div class="form-row">
+            <label class="checkbox-row">
+              {{ admin_closure_form.deactivate_spot }}
+              {{ admin_closure_form.deactivate_spot.label }}
+            </label>
+            {% if admin_closure_form.deactivate_spot.help_text %}
+              <p class="muted-inline">{{ admin_closure_form.deactivate_spot.help_text }}</p>
+            {% endif %}
+          </div>
+          <button type="submit" class="button button-ghost">Administrativno zatvori alarm</button>
+        </form>
+      </section>
+    {% endif %}
 
     <details class="episode-tech-fold">
       <summary>Tehnički detalji</summary>
@@ -180,7 +314,7 @@
         {% if is_manual_episode %}
           <div>
             <dt>Pravila</dt>
-            <dd>Ručni incident: bez senzorske tolerancije; oporavak na prvom merenju u granicama. Temperaturni oporavak nije završena HACCP obrada.</dd>
+            <dd>Ručni incident: bez senzorske tolerancije; normalizacija na prvom merenju u granicama. Rešeno = normalizacija + evidentirana reakcija. OB-01 je odvojen formalni nalog.</dd>
           </div>
         {% endif %}
         {% if chart_sources %}

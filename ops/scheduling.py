@@ -1,7 +1,8 @@
 """Raspored periodičnih obaveza.
 
-ensure_occurrences pozivaju ekrani koji prikazuju zadatke.
-Nema pozadinskog rada.
+Primarni put (B7): management komanda `sync_haccp_tasks` / ops.task_scheduler.
+Rezerva: ensure_occurrences i dalje pozivaju ekrani koji prikazuju zadatke
+(load_task_board) — isti servis, iste garancije.
 
 Pojava nastaje samo za periode u kojima su objekat i obaveza bili aktivni
 ceo interval [period_start, period_end] (active_from + activations).
@@ -47,7 +48,11 @@ def assign_organization_tasks(organization, *, on_date=None):
         organization.tasks_started_on = on_date or task_clock_date()
         organization.save(update_fields=['tasks_started_on'])
     assignment_day = on_date or task_clock_date()
-    definitions = TaskDefinition.objects.filter(is_active=True).order_by('sort_order', 'code')
+    definitions = (
+        TaskDefinition.objects
+        .filter(is_active=True, organization__isnull=True)
+        .order_by('sort_order', 'code')
+    )
     created = 0
     for definition in definitions:
         if not definition.applies_to_industry(organization.industry):
@@ -75,6 +80,8 @@ def ensure_occurrences(organization, *, today=None, lookback_days=LOOKBACK_DAYS)
     u MISSED samo ako bi današnja pravila taj period i dalje smatrala dugom
     — delimični istorijski OPEN ostaje netaknut.
     """
+    if organization is not None and getattr(organization, 'is_archived', False):
+        return 0
     if today is None:
         today = timezone.localtime(timezone.now(), BELGRADE).date()
     created = 0
@@ -106,6 +113,7 @@ def ensure_occurrences(organization, *, today=None, lookback_days=LOOKBACK_DAYS)
                     period_start=period['period_start'],
                     period_end=period['period_end'],
                     due_at=period['due_at'],
+                    appear_at=period.get('appear_at'),
                     status=status,
                 )
                 if was_created:
@@ -220,6 +228,8 @@ def _close_expired(organization, org_task, today, floor, activations):
         period = {'period_start': row.period_start, 'period_end': row.period_end}
         if _status_for_period(period, today, floor, activations) != TaskOccurrence.Status.MISSED:
             continue
+        # B6.1: ne rekonstruiši N/A iz trenutne konfiguracije.
+        # Ako je isti dan već utvrđen 0 pozicija, occurrence je CANCELLED (nije OPEN).
         TaskOccurrence.objects.filter(pk=row.pk, status=TaskOccurrence.Status.OPEN).update(
             status=TaskOccurrence.Status.MISSED,
         )
@@ -258,11 +268,19 @@ def _day_covered(day, activations):
 
 def _schedule(org_task):
     definition = org_task.definition
+    from ops.task_appear import supports_appear_schedule
+
+    appear_time = None
+    if supports_appear_schedule(definition):
+        appear_time = (
+            definition.appear_time if org_task.appear_time is None else org_task.appear_time
+        )
     return {
         'cadence': definition.cadence,
         'weekday': definition.weekday if org_task.weekday is None else org_task.weekday,
         'monthday': definition.monthday if org_task.monthday is None else org_task.monthday,
         'due_time': definition.due_time if org_task.due_time is None else org_task.due_time,
+        'appear_time': appear_time,
     }
 
 
@@ -272,46 +290,62 @@ def _periods(schedule, today, lookback_days):
     if cadence == TaskDefinition.Cadence.DAILY:
         day = window_start
         while day <= today:
-            yield _daily_period(day, schedule['due_time'])
+            yield _daily_period(day, schedule['due_time'], schedule.get('appear_time'))
             day += timedelta(days=1)
         return
     if cadence == TaskDefinition.Cadence.WEEKLY:
         monday = _week_monday(window_start)
         while monday <= today:
-            yield _weekly_period(monday, schedule['weekday'], schedule['due_time'])
+            yield _weekly_period(
+                monday, schedule['weekday'], schedule['due_time'], schedule.get('appear_time'),
+            )
             monday += timedelta(days=7)
         return
     if cadence == TaskDefinition.Cadence.MONTHLY:
         year, month = window_start.year, window_start.month
         while date(year, month, 1) <= date(today.year, today.month, 1):
-            yield _monthly_period(year, month, schedule['monthday'], schedule['due_time'])
+            yield _monthly_period(
+                year, month, schedule['monthday'], schedule['due_time'], schedule.get('appear_time'),
+            )
             year, month = _next_month(year, month)
 
 
-def _daily_period(day, due_time):
+def _daily_period(day, due_time, appear_time=None):
     return {
         'period_start': day,
         'period_end': day,
         'due_at': _at(day, due_time),
+        'appear_at': _appear_at(day, appear_time),
     }
 
 
-def _weekly_period(monday, weekday, due_time):
+def _weekly_period(monday, weekday, due_time, appear_time=None):
     due_day = monday + timedelta(days=weekday)
     return {
         'period_start': monday,
         'period_end': monday + timedelta(days=6),
         'due_at': _at(due_day, due_time),
+        # H4: dan pojavljivanja = dan roka (isti weekday).
+        'appear_at': _appear_at(due_day, appear_time),
     }
 
 
-def _monthly_period(year, month, monthday, due_time):
+def _monthly_period(year, month, monthday, due_time, appear_time=None):
     last_day = _last_day(year, month)
+    due_day = date(year, month, monthday)
     return {
         'period_start': date(year, month, 1),
         'period_end': date(year, month, last_day),
-        'due_at': _at(date(year, month, monthday), due_time),
+        'due_at': _at(due_day, due_time),
+        'appear_at': _appear_at(due_day, appear_time),
     }
+
+
+def _appear_at(day, appear_time):
+    """None appear_time → None appear_at (dostupno od period_start)."""
+    if appear_time is None:
+        return None
+    return _at(day, appear_time)
 
 
 def _find_occurrence(organization, org_task, period_start):
@@ -330,7 +364,15 @@ def _find_occurrence(organization, org_task, period_start):
 def _save_new_occurrence(**fields):
     try:
         with transaction.atomic():
-            return TaskOccurrence.objects.create(**fields), True
+            row = TaskOccurrence.objects.create(**fields)
+            # OPEN confirm: checklist snapshot u istoj transakciji.
+            # MISSED catch-up: bez rekonstrukcije liste iz trenutnog šablona.
+            if row.status == TaskOccurrence.Status.OPEN:
+                definition = row.organization_task.definition
+                if definition.kind == TaskDefinition.Kind.CONFIRM:
+                    from ops.custom_tasks import snapshot_occurrence_checklist_at_create
+                    snapshot_occurrence_checklist_at_create(row)
+            return row, True
     except (IntegrityError, ValidationError) as exc:
         existing = _find_occurrence(
             fields['organization'],

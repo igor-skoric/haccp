@@ -8,8 +8,15 @@ from django.utils import timezone
 
 from accounts.permissions import can_configure, can_operate
 from organizations.models import OrganizationSettings
+from organizations.rooms import ensure_room
 
-from .models import ColdSpot, ColdSpotThresholdAudit, TemperatureReading, task_clock_date
+from .models import (
+    ColdSpot,
+    ColdSpotConfigurationEvent,
+    ColdSpotThresholdAudit,
+    TemperatureReading,
+    task_clock_date,
+)
 
 DEFAULT_SPOTS = (
     ('Vitrina 1', 'Gornja polica', 10),
@@ -19,77 +26,177 @@ DEFAULT_SPOTS = (
 )
 
 # Dnevna obaveza t1 ostaje confirm u katalogu (istorijske potvrde ne menjamo kind-om).
-# Bez aktivnog IoT-a završetak ide preko OB-10 merenja; senzori ovde ne zatvaraju t1.
-TEMPERATURE_DUTY_CODE = 't1'
+# B2: obaveze i dokaz žive u ops.temperature_duty (TemperatureDutyObligation).
+from ops.temperature_duty import TEMPERATURE_DUTY_CODE  # noqa: E402
+from ops.temperature_duty import (  # noqa: E402
+    close_temperature_duty_if_complete,
+    temperature_duty_progress,
+)
 
 
 def organization_uses_manual_temperature_duty(organization):
-    """Ručni režim dok nijedna aktivna pozicija nema monitoring_enabled.
+    """Zastarelo: više nema org-wide IoT bypass.
 
-    Budući automatski režim (IoT): bar jedna aktivna pozicija sa monitoringom —
-    t1 se ne zatvara senzorskim unosom; auto-završavanje nije implementirano.
+    Zadržano radi starih import-a. Uvek True — režim je per-obligation.
     """
-    if organization is None:
-        return False
-    active = ColdSpot.objects.filter(organization=organization, is_active=True)
-    if not active.exists():
-        return True
-    return not active.filter(monitoring_enabled=True).exists()
+    return organization is not None
 
 
-def temperature_duty_progress(organization, day=None, *, sources=None):
-    """Koliko aktivnih pozicija ima današnje merenje.
-
-    Za ručni t1 podrazumevano broji samo Source.MANUAL — senzorski unos
-    ne zatvara obavezu dok IoT auto-završavanje nije uvedeno.
-    """
-    day = day or task_clock_date()
-    if organization is None:
-        return {'measured': 0, 'total': 0, 'complete': False, 'spots': []}
-    spots = list(
-        ColdSpot.objects
-        .filter(organization=organization, is_active=True)
-        .order_by('sort_order', 'pk')
+def create_measurement_position(
+    organization,
+    user,
+    name,
+    description='',
+    device_id='',
+    room=None,
+    temp_min_c=None,
+    temp_max_c=None,
+    *,
+    reason='',
+    when=None,
+):
+    """Nova merna pozicija. Radi bez uređaja; ID uređaja je opciona veza za kasniji prijem."""
+    if organization is None or not can_configure(user, organization):
+        raise PermissionDenied('Nemaš pravo podešavanja na ovom objektu.')
+    from organizations.archiving import assert_organization_operational
+    assert_organization_operational(organization, now=when)
+    name = ' '.join((name or '').split())
+    description = (description or '').strip()
+    device_id = (device_id or '').strip()
+    if room is None:
+        raise ValidationError({'room': 'Izaberite prostoriju.'})
+    if getattr(room, 'organization_id', None) != organization.pk:
+        raise ValidationError({'room': 'Prostorija ne pripada ovoj lokaciji.'})
+    if not name:
+        raise ValidationError({'name': 'Upiši ime merne pozicije.'})
+    if ColdSpot.objects.filter(
+        organization=organization,
+        label__iexact=name,
+        room=room,
+    ).exists():
+        raise ValidationError({'name': 'Već postoji merna pozicija sa tim imenom u toj prostoriji.'})
+    if device_id and ColdSpot.objects.filter(
+        organization=organization,
+        device_id__iexact=device_id,
+    ).exists():
+        raise ValidationError({'device_id': 'Ovaj ID uređaja je već vezan za drugu poziciju.'})
+    if (temp_min_c is None) != (temp_max_c is None):
+        raise ValidationError('Unesi obe granice (od i do) ili ostavi obe prazne.')
+    if temp_min_c is not None and temp_max_c is not None and temp_min_c >= temp_max_c:
+        raise ValidationError({'temp_max_c': 'Gornja granica (do) mora biti viša od donje (od).'})
+    last = (
+        ColdSpot.objects.filter(organization=organization)
+        .order_by('-sort_order', '-pk')
+        .first()
     )
-    if not spots:
-        return {'measured': 0, 'total': 0, 'complete': False, 'spots': []}
-    if sources is None:
-        sources = (TemperatureReading.Source.MANUAL,)
-    measured_ids = set(
-        TemperatureReading.objects
-        .filter(
+    when = when or timezone.now()
+    from ops.cold_spot_config import record_configuration_event, snapshot_cold_spot
+    from ops.temperature_duty import sync_temperature_duty_obligation_for_spot
+
+    with transaction.atomic():
+        spot = ColdSpot(
             organization=organization,
-            work_date=day,
-            cold_spot_id__in=[spot.pk for spot in spots],
-            source__in=sources,
+            room=room,
+            group_name=room.name,
+            label=name,
+            description=description,
+            device_id=device_id,
+            sort_order=(last.sort_order + 10) if last else 10,
+            is_active=True,
+            monitoring_enabled=False,
+            temp_min_c=temp_min_c,
+            temp_max_c=temp_max_c,
         )
-        .values_list('cold_spot_id', flat=True)
-    )
-    measured = sum(1 for spot in spots if spot.pk in measured_ids)
-    return {
-        'measured': measured,
-        'total': len(spots),
-        'complete': measured == len(spots),
-        'spots': spots,
-    }
+        spot.full_clean()
+        spot.save()
+        after = snapshot_cold_spot(spot)
+        changes = {
+            key: {'previous': None, 'new': value}
+            for key, value in after.items()
+            if key != 'room_id' or value is not None
+        }
+        record_configuration_event(
+            organization=organization,
+            cold_spot=spot,
+            event_type=ColdSpotConfigurationEvent.EventType.CREATED,
+            actor=user,
+            changes=changes,
+            reason=reason,
+            source=ColdSpotConfigurationEvent.Source.USER,
+            when=when,
+        )
+        sync_temperature_duty_obligation_for_spot(organization, spot)
+    return spot
 
 
 def ensure_cold_spots(organization):
     if organization is None:
         return []
-    created = []
-    for group_name, label, sort_order in DEFAULT_SPOTS:
-        spot, was_created = ColdSpot.objects.get_or_create(
-            organization=organization,
-            group_name=group_name,
-            label=label,
-            defaults={'sort_order': sort_order, 'is_active': True},
+    if getattr(organization, 'is_archived', False):
+        return list(
+            ColdSpot.objects
+            .filter(organization=organization, is_active=True)
+            .select_related('room')
+            .order_by('sort_order', 'pk')
         )
-        if was_created:
-            created.append(spot)
-    return list(
-        ColdSpot.objects.filter(organization=organization, is_active=True).order_by('sort_order', 'pk')
+    from ops.cold_spot_config import (
+        diff_snapshots,
+        record_configuration_event,
+        snapshot_cold_spot,
     )
+
+    for group_name, label, sort_order in DEFAULT_SPOTS:
+        room = ensure_room(organization, group_name)
+        with transaction.atomic():
+            spot, was_created = ColdSpot.objects.get_or_create(
+                organization=organization,
+                group_name=group_name,
+                label=label,
+                defaults={
+                    'sort_order': sort_order,
+                    'is_active': True,
+                    'room': room,
+                },
+            )
+            if was_created:
+                record_configuration_event(
+                    organization=organization,
+                    cold_spot=spot,
+                    event_type=ColdSpotConfigurationEvent.EventType.CREATED,
+                    actor=None,
+                    changes={
+                        key: {'previous': None, 'new': value}
+                        for key, value in snapshot_cold_spot(spot).items()
+                    },
+                    reason='Podrazumevana merna pozicija',
+                    source=ColdSpotConfigurationEvent.Source.SYSTEM,
+                )
+            elif room is not None and spot.room_id != room.pk:
+                before = snapshot_cold_spot(spot)
+                spot.room = room
+                spot.group_name = room.name
+                spot.save(update_fields=['room', 'group_name'])
+                after = snapshot_cold_spot(spot)
+                changes = diff_snapshots(before, after)
+                if changes:
+                    record_configuration_event(
+                        organization=organization,
+                        cold_spot=spot,
+                        event_type=ColdSpotConfigurationEvent.EventType.UPDATED,
+                        actor=None,
+                        changes=changes,
+                        reason='Usklađivanje prostorije podrazumevane pozicije',
+                        source=ColdSpotConfigurationEvent.Source.SYSTEM,
+                    )
+    spots = list(
+        ColdSpot.objects
+        .filter(organization=organization, is_active=True)
+        .select_related('room')
+        .order_by('sort_order', 'pk')
+    )
+    from ops.temperature_duty import ensure_temperature_duty_obligations
+    ensure_temperature_duty_obligations(organization)
+    return spots
 
 
 def _org_limits(organization):
@@ -118,14 +225,137 @@ def limits_for_spot(organization, cold_spot):
     return org_min, org_max, alarms_enabled
 
 
-def update_cold_spot_config(organization, user, cold_spot, **fields):
-    """Ažuriraj granice/nadzor pozicije. Audit samo za promenu pragova."""
+_OPEN_ALARM_LIMIT_CHANGE_MSG = (
+    'Promena temperaturnih granica nije dozvoljena dok na ovoj poziciji '
+    'postoji otvorena alarmna epizoda (ručna ili senzorska). '
+    'Nove granice važe samo za buduća merenja i ne zatvaraju postojeći alarm — '
+    'prvo razrešite alarm (npr. normalizacija merenjem).'
+)
+
+_OPEN_ALARM_DEACTIVATE_MSG = (
+    'Deaktivacija merne pozicije nije dozvoljena dok postoji otvorena '
+    'alarmna epizoda. Deaktivacija ne zatvara alarm, ne briše istoriju '
+    'i ne predstavlja oporavak temperature — prvo razrešite alarm.'
+)
+
+
+def _open_unrecovered_episodes_for_spot(organization, cold_spot):
+    """Operativno otvorene epizode na poziciji — svi izvori. FOR UPDATE."""
+    from ops.models import AlarmEpisode
+    return list(
+        AlarmEpisode.objects.select_for_update()
+        .filter(
+            organization=organization,
+            cold_spot_id=cold_spot.pk,
+            recovered_at__isnull=True,
+            administratively_closed_at__isnull=True,
+        )
+        .order_by('started_at', 'pk')
+    )
+
+
+def set_cold_spot_active(organization, user, cold_spot, *, is_active, when=None, reason=''):
+    """Aktiviraj / deaktiviraj mernu poziciju uz zaštitu današnjeg t1 snimka.
+
+    Pre deaktivacije formira današnji snapshot da obaveza ne nestane ako je
+    scheduler još nije stigao. Deaktivacija ne briše postojeću dnevnu obavezu.
+    Ponovna aktivacija ubacuje poziciju u današnji snapshot ako je period OPEN.
+
+    A2e: deaktivacija je blokirana dok postoji otvorena AlarmEpisode — ne zatvara
+    alarm, ne simulira oporavak i ne dira reakciju / OB-01 / istoriju.
+    """
     if organization is None or not can_configure(user, organization):
         raise PermissionDenied('Nemaš pravo podešavanja na ovom objektu.')
     if cold_spot.organization_id != organization.pk:
         raise ValidationError('Merna tačka ne pripada objektu.')
+    from organizations.archiving import assert_organization_operational
+    assert_organization_operational(organization, now=when)
+
+    from ops.cold_spot_config import (
+        diff_snapshots,
+        record_configuration_event,
+        snapshot_cold_spot,
+    )
+    from ops.scheduling import BELGRADE
+    from ops.temperature_duty import (
+        ensure_temperature_duty_obligations,
+        sync_temperature_duty_obligation_for_spot,
+    )
+
+    when = when or timezone.now()
+    today = timezone.localtime(when, BELGRADE).date()
+    want = bool(is_active)
+    if not want and not (reason or '').strip():
+        raise ValidationError({'reason': 'Upiši razlog deaktivacije merne pozicije.'})
+
+    with transaction.atomic():
+        qs = ColdSpot.objects.filter(pk=cold_spot.pk)
+        from django.db import connection
+        if connection.features.has_select_for_update:
+            # PostgreSQL: FOR UPDATE ne sme na nullable OUTER JOIN (room).
+            if connection.features.has_select_for_update_of:
+                qs = qs.select_for_update(of=('self',))
+            else:
+                qs = qs.select_for_update()
+        locked = qs.select_related('room').first()
+        if locked is None:
+            raise ValidationError('Merna tačka nije pronađena.')
+        # Ne oslanjaj se na stale in-memory is_active (npr. posle admin zatvaranja).
+        if locked.is_active == want:
+            cold_spot.is_active = locked.is_active
+            return locked
+        if locked.is_active and not want:
+            open_eps = _open_unrecovered_episodes_for_spot(organization, locked)
+            if open_eps:
+                raise ValidationError({'is_active': _OPEN_ALARM_DEACTIVATE_MSG})
+            ensure_temperature_duty_obligations(
+                organization, today, today=today, now=when,
+            )
+        before = snapshot_cold_spot(locked)
+        locked.is_active = want
+        locked.save(update_fields=['is_active'])
+        after = snapshot_cold_spot(locked)
+        changes = diff_snapshots(before, after)
+        record_configuration_event(
+            organization=organization,
+            cold_spot=locked,
+            event_type=(
+                ColdSpotConfigurationEvent.EventType.ACTIVATED
+                if want
+                else ColdSpotConfigurationEvent.EventType.DEACTIVATED
+            ),
+            actor=user,
+            changes=changes,
+            reason=reason,
+            source=ColdSpotConfigurationEvent.Source.USER,
+            when=when,
+        )
+        if want:
+            sync_temperature_duty_obligation_for_spot(
+                organization, locked, today=today, now=when,
+            )
+        else:
+            ensure_temperature_duty_obligations(
+                organization, today, today=today, now=when,
+            )
+        cold_spot.is_active = locked.is_active
+    return locked
+
+
+def update_cold_spot_config(organization, user, cold_spot, *, reason='', when=None, source=None, **fields):
+    """Ažuriraj konfiguraciju pozicije uz B8C audit. Bez promene — bez događaja."""
+    if organization is None or not can_configure(user, organization):
+        raise PermissionDenied('Nemaš pravo podešavanja na ovom objektu.')
+    if cold_spot.organization_id != organization.pk:
+        raise ValidationError('Merna tačka ne pripada objektu.')
+    from organizations.archiving import assert_organization_operational
+    assert_organization_operational(organization, now=when)
 
     allowed = {
+        'room',
+        'label',
+        'description',
+        'device_id',
         'temp_min_c',
         'temp_max_c',
         'monitoring_enabled',
@@ -138,37 +368,123 @@ def update_cold_spot_config(organization, user, cold_spot, **fields):
     if unknown:
         raise ValidationError(f'Nepoznata polja: {", ".join(sorted(unknown))}.')
 
-    old_min = cold_spot.temp_min_c
-    old_max = cold_spot.temp_max_c
+    from django.db import connection
+    from ops.cold_spot_config import (
+        diff_snapshots,
+        reason_required_for_changes,
+        record_configuration_event,
+        snapshot_cold_spot,
+    )
 
-    if 'temp_min_c' in fields:
-        cold_spot.temp_min_c = fields['temp_min_c']
-    if 'temp_max_c' in fields:
-        cold_spot.temp_max_c = fields['temp_max_c']
-    for name in (
-        'monitoring_enabled',
-        'expected_interval_minutes',
-        'alarm_tolerance_minutes',
-        'recovery_good_readings',
-        'missing_reading_threshold_minutes',
-    ):
-        if name in fields:
-            setattr(cold_spot, name, fields[name])
+    when = when or timezone.now()
+    source = source or ColdSpotConfigurationEvent.Source.USER
 
     with transaction.atomic():
-        cold_spot.full_clean()
-        cold_spot.save()
-        if old_min != cold_spot.temp_min_c or old_max != cold_spot.temp_max_c:
+        qs = ColdSpot.objects.filter(pk=cold_spot.pk)
+        if connection.features.has_select_for_update:
+            # PostgreSQL: FOR UPDATE ne sme na nullable OUTER JOIN (room).
+            if connection.features.has_select_for_update_of:
+                qs = qs.select_for_update(of=('self',))
+            else:
+                qs = qs.select_for_update()
+        locked = qs.select_related('room').first()
+        if locked is None:
+            raise ValidationError('Merna tačka nije pronađena.')
+        before = snapshot_cold_spot(locked)
+        old_min = locked.temp_min_c
+        old_max = locked.temp_max_c
+
+        if 'room' in fields:
+            room = fields['room']
+            if room is None:
+                raise ValidationError({'room': 'Izaberite prostoriju.'})
+            if getattr(room, 'organization_id', None) != organization.pk:
+                raise ValidationError({'room': 'Prostorija ne pripada ovoj lokaciji.'})
+            locked.room = room
+            locked.group_name = room.name
+        if 'label' in fields:
+            locked.label = ' '.join((fields['label'] or '').split())
+        if 'description' in fields:
+            locked.description = (fields['description'] or '').strip()
+        if 'device_id' in fields:
+            locked.device_id = (fields['device_id'] or '').strip()
+        if 'temp_min_c' in fields:
+            locked.temp_min_c = fields['temp_min_c']
+        if 'temp_max_c' in fields:
+            locked.temp_max_c = fields['temp_max_c']
+        for name in (
+            'monitoring_enabled',
+            'expected_interval_minutes',
+            'alarm_tolerance_minutes',
+            'recovery_good_readings',
+            'missing_reading_threshold_minutes',
+        ):
+            if name in fields:
+                setattr(locked, name, fields[name])
+
+        after_preview = snapshot_cold_spot(locked)
+        changes = diff_snapshots(before, after_preview)
+        if not changes:
+            return locked
+
+        # A2e: promena granica blokirana dok postoji otvorena epizoda (manual/sensor).
+        # Ne dira istorijska merenja, t1 dokaze ni postojeće epizode; nije oporavak.
+        if 'temp_min_c' in changes or 'temp_max_c' in changes:
+            open_eps = _open_unrecovered_episodes_for_spot(organization, locked)
+            if open_eps:
+                raise ValidationError({
+                    'temp_min_c': _OPEN_ALARM_LIMIT_CHANGE_MSG,
+                    'temp_max_c': _OPEN_ALARM_LIMIT_CHANGE_MSG,
+                })
+
+        if (
+            source == ColdSpotConfigurationEvent.Source.USER
+            and reason_required_for_changes(changes)
+            and not (reason or '').strip()
+        ):
+            raise ValidationError({
+                'reason': 'Upiši razlog promene granica ili monitoringa.',
+            })
+
+        locked.full_clean()
+        locked.save()
+        after = snapshot_cold_spot(locked)
+        changes = diff_snapshots(before, after)
+        if not changes:
+            return locked
+
+        record_configuration_event(
+            organization=organization,
+            cold_spot=locked,
+            event_type=ColdSpotConfigurationEvent.EventType.UPDATED,
+            actor=user,
+            changes=changes,
+            reason=reason,
+            source=source,
+            when=when,
+        )
+        if old_min != locked.temp_min_c or old_max != locked.temp_max_c:
+            # Zadrži postojeći threshold audit radi kompatibilnosti.
             ColdSpotThresholdAudit.objects.create(
                 organization=organization,
-                cold_spot=cold_spot,
+                cold_spot=locked,
                 old_min_c=old_min,
                 old_max_c=old_max,
-                new_min_c=cold_spot.temp_min_c,
-                new_max_c=cold_spot.temp_max_c,
+                new_min_c=locked.temp_min_c,
+                new_max_c=locked.temp_max_c,
                 changed_by=user,
             )
-    return cold_spot
+        for attr in CONFIG_SYNC_ATTRS:
+            setattr(cold_spot, attr, getattr(locked, attr))
+    return locked
+
+
+CONFIG_SYNC_ATTRS = (
+    'room_id', 'group_name', 'label', 'description', 'device_id',
+    'temp_min_c', 'temp_max_c', 'monitoring_enabled',
+    'expected_interval_minutes', 'alarm_tolerance_minutes',
+    'recovery_good_readings', 'missing_reading_threshold_minutes', 'is_active',
+)
 
 
 def record_temperature(
@@ -192,6 +508,8 @@ def record_temperature(
     """
     if organization is None or not can_operate(user, organization):
         raise PermissionDenied('Nemaš pravo rada na ovom objektu.')
+    from organizations.archiving import assert_organization_operational
+    assert_organization_operational(organization)
     if cold_spot.organization_id != organization.pk:
         raise ValidationError('Merna tačka ne pripada objektu.')
     if not cold_spot.is_active:
@@ -229,17 +547,15 @@ def record_temperature(
             reading.corrective_by = user
             reading.corrective_at = moment
         reading.save()
+        close_temperature_duty_if_complete(
+            organization,
+            user,
+            moment,
+            day=work_date,
+            source=reading_source,
+        )
         if reading_source == TemperatureReading.Source.MANUAL:
-            from ops.task_board import close_temperature_duty_if_complete
             from ops.alarm_episodes import process_temperature_reading
-
-            close_temperature_duty_if_complete(
-                organization,
-                user,
-                moment,
-                day=work_date,
-                source=reading_source,
-            )
             process_temperature_reading(organization, reading)
         return reading
 
@@ -251,9 +567,9 @@ def add_corrective_action(organization, user, reading, action, *, when=None):
         raise ValidationError('Merenje ne pripada objektu.')
     note = (action or '').strip()
     if not note:
-        raise ValidationError({'corrective_action': 'Upiši korektivnu meru.'})
+        raise ValidationError({'corrective_action': 'Upiši reakciju.'})
     if reading.is_within_limits:
-        raise ValidationError('Korektivna mera važi samo za merenje van granica.')
+        raise ValidationError('Reakcija važi samo za merenje van granica.')
     if (reading.corrective_action or '').strip():
         return reading
 
@@ -345,9 +661,9 @@ def _later_within_limits(reading, day_readings):
 def _manual_board_tab(phase, *, has_reaction):
     """Mapiranje ručne faze na zajedničke /alerti/ tabove.
 
-    Aktivni = temperatura još van granica (sa ili bez reakcije).
-    Čeka obradu = temperatura oporavljena, nema dokumentovane reakcije.
-    Istorija = temperatura oporavljena + reakcija.
+    Aktivni = temperatura još van granica (sa ili bez reakcije) → Aktivan alarm.
+    Potrebna reakcija = temperatura normalizovana, nema dokumentovane reakcije.
+    Istorija / Rešeno = temperatura normalizovana + reakcija.
     missing nije temperaturno odstupanje — van objedinjenih tabova.
     """
     if phase in ('needs_reaction', 'awaiting_verification'):
@@ -421,8 +737,7 @@ def open_alerts(organization, today=None):
                 'has_reaction': has_reaction,
                 'status_label': 'Temperatura ponovo u granicama',
                 'board_status_label': (
-                    'Oporavljeno · obrađeno' if has_reaction
-                    else 'Oporavljeno — čeka obradu'
+                    'Rešeno' if has_reaction else 'Potrebna reakcija'
                 ),
                 'level': 'info' if has_reaction else 'warn',
                 'title': 'Temperatura ponovo u granicama',
@@ -438,7 +753,7 @@ def open_alerts(organization, today=None):
 
         if has_reaction:
             phase = 'awaiting_verification'
-            status = 'Reakcija evidentirana · čeka proveru'
+            status = 'Aktivan alarm'
             alerts.append({
                 'id': f'awaiting-{reading.pk}',
                 'kind': 'manual',
@@ -469,7 +784,7 @@ def open_alerts(organization, today=None):
             continue
 
         phase = 'needs_reaction'
-        status = 'Čeka reakciju'
+        status = 'Aktivan alarm'
         alerts.append({
             'id': f'reading-{reading.pk}',
             'kind': 'manual',
@@ -488,7 +803,7 @@ def open_alerts(organization, today=None):
             'title': _manual_deviation_title(reading),
             'detail': _manual_deviation_detail(reading),
             'since': reading.recorded_at,
-            'action': 'Unesi korektivnu meru',
+            'action': 'Evidentiraj reakciju',
             'open': True,
             'can_correct': True,
             'source': 'manual',

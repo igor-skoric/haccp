@@ -10,6 +10,7 @@ BACK_CHOICES = frozenset({
     'hygiene_list',
     'receiving_list',
     'receiving_open',
+    'temperatures',
 })
 
 
@@ -28,6 +29,12 @@ def back_url(from_key, default='today'):
         return reverse('tasks') + '?tab=done'
     if key == 'tasks_missed':
         return reverse('tasks') + '?tab=missed'
+    if key == 'receiving_list':
+        return reverse('receiving_list') + '?tab=history'
+    if key == 'receiving_open':
+        return reverse('receiving_list') + '?tab=open'
+    if key == 'temperatures':
+        return reverse('temperatures')
     return reverse(key)
 
 

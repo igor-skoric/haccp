@@ -5,29 +5,44 @@
 {% block content %}
 <section class="section">
   <div class="wrap board-page">
-    <div class="page-header">
-      <h1>OB-15 · Prijem sirovina</h1>
-      <div class="hygiene-actions">
-        {% if receiving_available %}
-          <form method="post" action="{% url 'receiving_create' %}">
-            {% csrf_token %}
-            <input type="hidden" name="next" value="list">
-            <input type="hidden" name="from" value="receiving_list">
-            <button class="button" type="submit">Novi prijem</button>
-          </form>
-        {% endif %}
-        <a class="button button-ghost" href="{% url 'tasks' %}">Zadaci</a>
+    {% include 'partials/_page_header.html' with title='OB-15 · Prijem sirovina' %}
+
+    <div class="stat-row summary-stats alerts-stats receiving-stats" aria-label="Pregled prijema">
+      <div class="stat {% if receiving_counts.open %}stat-bad{% endif %}">
+        <span class="stat-k">
+          {% include 'partials/icon.html' with name='inbox' css='stat-k-icon' %}
+          Otvoreni
+        </span>
+        <strong>{{ receiving_counts.open }}</strong>
+      </div>
+      <div class="stat">
+        <span class="stat-k">
+          {% include 'partials/icon.html' with name='clipboard' css='stat-k-icon' %}
+          Istorija
+        </span>
+        <strong>{{ receiving_counts.history }}</strong>
       </div>
     </div>
 
-    <div class="block-head">
-      <h2>Istorija</h2>
-    </div>
+    <nav class="filter-tabs alerts-tabs tabs-cols-2 receiving-tabs" aria-label="Filter prijema">
+      <a class="filter-tab alerts-tab{% if receiving_tab == 'open' %} is-on{% endif %}" href="{% url 'receiving_list' %}?tab=open">
+        {% include 'partials/icon.html' with name='inbox' css='filter-tab-icon' %}
+        Otvoreni
+      </a>
+      <a class="filter-tab alerts-tab{% if receiving_tab == 'history' %} is-on{% endif %}" href="{% url 'receiving_list' %}?tab=history">
+        {% include 'partials/icon.html' with name='clipboard' css='filter-tab-icon' %}
+        Istorija
+      </a>
+    </nav>
+
     {% if receipts %}
       <div class="doc-list hygiene-history">
         {% for item in receipts %}
-          <a class="doc-row" href="{% url 'receiving_detail' item.pk %}?from=receiving_list">
-
+          {% if receiving_tab == 'open' %}
+            <a class="doc-row" href="{% url 'receiving_list' %}?tab=open&receiving={{ item.pk }}&from={{ from_key }}">
+          {% else %}
+            <a class="doc-row" href="{% url 'receiving_detail' item.pk %}?from={{ from_key }}">
+          {% endif %}
             <span class="doc-code">{{ item.received_on|date:"d.m.Y" }}</span>
             <span class="doc-main">
               <strong>
@@ -59,8 +74,30 @@
         {% endfor %}
       </div>
     {% else %}
-      {% include 'partials/_empty_state.html' with message='Nema zapisa.' %}
+      {% if receiving_tab == 'history' %}
+        {% include 'partials/_empty_state.html' with icon='package' title='Nema zapisa u istoriji.' description='Završeni i otkazani prijemi pojaviće se ovde.' %}
+      {% else %}
+        {% include 'partials/_empty_state.html' with icon='package' title='Nema otvorenih prijema.' description='Pokreni novi prijem kada stigne roba.' %}
+      {% endif %}
+    {% endif %}
+
+    {% if receiving_session %}
+      {% include 'ops/_receiving_session_modal.html' %}
     {% endif %}
   </div>
 </section>
+
+{% if receiving_available %}
+  <div class="page-cta-bar">
+    <form method="post" action="{% url 'receiving_create' %}" class="page-cta-form">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="list">
+      <input type="hidden" name="from" value="{{ from_key }}">
+      <button class="button page-cta-btn" type="submit">
+        {% include 'partials/icon.html' with name='plus' css='btn-icon' %}
+        Novi prijem
+      </button>
+    </form>
+  </div>
+{% endif %}
 {% endblock %}

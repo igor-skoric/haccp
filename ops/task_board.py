@@ -1,11 +1,22 @@
 """Prikaz TaskOccurrence zapisa u obliku koji postojeći šabloni već crtaju."""
 
+from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
+from django.db import transaction
 from django.db.models import Count
 from django.urls import reverse
 from django.utils import timezone
 
 from ops.hygiene import required_progress_label
+from ops.hygiene_daily import (
+    assert_hygiene_period_open,
+    assert_occurrence_not_missed,
+    find_daily_hygiene_occurrence,
+    hygiene_clock_today,
+    is_daily_hygiene_occurrence,
+    lock_hygiene_check,
+    period_active_for_occurrence,
+)
 from ops.hygiene_periodic import (
     is_hygiene_periodic_definition,
     organization_task_active_on,
@@ -15,6 +26,7 @@ from ops.models import GoodsReceipt, HygieneCheck, TaskDefinition, TaskOccurrenc
 from ops.nav import with_from
 from ops.receiving import RECEIVING_KEY, active_receiving_task
 from ops.scheduling import BELGRADE, ensure_occurrences, is_late
+from ops.task_appear import occurrence_has_appeared
 
 
 BACKLOG_PREVIEW = 3
@@ -36,6 +48,8 @@ def _occurrence_board_qs(organization):
         .prefetch_related(
             'hygiene_check__lines',
             'organization_task__activations',
+            'organization_task__definition__checklist_items',
+            'check_items',
         )
     )
 
@@ -82,15 +96,26 @@ def load_task_board(organization, today=None, *, from_key='today', include_compl
     if organization is None:
         return empty
 
-    ensure_occurrences(organization, today=today)
-    align_completed_hygiene(organization)
-    align_temperature_duty(organization, today=today)
+    if not getattr(organization, 'is_archived', False):
+        ensure_occurrences(organization, today=today)
+        align_completed_hygiene(organization)
+        align_temperature_duty(organization, today=today)
     status_filter = [TaskOccurrence.Status.OPEN, TaskOccurrence.Status.MISSED]
     if include_completed:
         status_filter.append(TaskOccurrence.Status.DONE)
+    # B6: današnji t1 CANCELLED N/A (nula pozicija / sve izuzeto) ostaje vidljiv.
+    from ops.temperature_duty import T1_NOTE_ALL_EXEMPTED, T1_NOTE_NO_SPOTS
+    from django.db.models import Q
+    board_q = Q(status__in=status_filter) | Q(
+        status=TaskOccurrence.Status.CANCELLED,
+        organization_task__definition__code='t1',
+        period_start__lte=today,
+        period_end__gte=today,
+        note__in=[T1_NOTE_NO_SPOTS, T1_NOTE_ALL_EXEMPTED],
+    )
     occurrences = list(
         _occurrence_board_qs(organization)
-        .filter(status__in=status_filter)
+        .filter(board_q)
         .order_by('organization_task__definition__sort_order', 'period_start', 'pk')
     )
     checks_by_date = {
@@ -147,6 +172,10 @@ def load_task_board(organization, today=None, *, from_key='today', include_compl
             if _include_missed_row(row):
                 missed.append(row)
             continue
+        if row['status'] == TaskOccurrence.Status.CANCELLED:
+            # Samo t1 N/A markeri (filtrirani u query-ju) — prikaži danas.
+            for_today.append(row)
+            continue
         if row['status'] != TaskOccurrence.Status.OPEN:
             continue
         if record_key == RECEIVING_KEY:
@@ -173,7 +202,7 @@ def load_task_board(organization, today=None, *, from_key='today', include_compl
     receiving = {
         'available': receiving_available,
         'open_count': len(open_receipts),
-        'open_url': with_from(reverse('receiving_open'), from_key),
+        'open_url': with_from(reverse('receiving_list') + '?tab=open', from_key),
         'from_key': from_key,
     }
 
@@ -411,116 +440,55 @@ def _enrich_missed_rows(organization, task_rows):
 
 
 def align_temperature_duty(organization, today=None):
-    """Ako su sve aktivne pozicije danas izmerene, zatvori otvoreni t1 (ručni režim).
+    """Ako su sve dnevne obaveze pokrivene dokazom, zatvori OPEN t1.
 
-    Ne dira DONE/MISSED istoriju ni AlarmEpisode. Senzorski režim se preskače.
+    Ne dira DONE/MISSED/CANCELLED ni AlarmEpisode.
     """
-    from ops.temperatures import (
-        TEMPERATURE_DUTY_CODE,
-        TemperatureReading,
-        organization_uses_manual_temperature_duty,
-        temperature_duty_progress,
-    )
+    from ops.temperature_duty import close_temperature_duty_if_complete
 
-    if organization is None or not organization_uses_manual_temperature_duty(organization):
+    if organization is None:
         return None
     if today is None:
         today = timezone.localtime(timezone.now(), BELGRADE).date()
-    progress = temperature_duty_progress(organization, today)
-    if not progress['complete']:
-        return None
-    last = (
-        TemperatureReading.objects
-        .filter(
-            organization=organization,
-            work_date=today,
-            source=TemperatureReading.Source.MANUAL,
-        )
-        .select_related('recorded_by')
-        .order_by('-recorded_at', '-pk')
-        .first()
-    )
-    if last is None or last.recorded_by_id is None:
-        return None
     return close_temperature_duty_if_complete(
         organization,
-        last.recorded_by,
-        last.recorded_at,
+        None,
+        timezone.now(),
         day=today,
-        source=TemperatureReading.Source.MANUAL,
     )
 
 
 def close_temperature_duty_if_complete(organization, user, when, *, day=None, source=None):
-    """Zatvori dnevni t1 kad OB-10 pokrije sve aktivne pozicije.
+    """Proxy na centralni servis u ops.temperature_duty (B2)."""
+    from ops.temperature_duty import close_temperature_duty_if_complete as _close
 
-    Samo ručni režim i ručni unos. Ne menja već upisanog izvršioca.
-    Ne zatvara i ne dira AlarmEpisode.
+    return _close(organization, user, when, day=day, source=source)
+
+
+@transaction.atomic
+def close_hygiene_task(check, user, when, *, today=None):
+    """Zatvori dnevnu t2 pojavu za OB-11. Ne dira već upisanog izvršioca.
+
+    H2: MISSED ostaje MISSED; posle period_end nema redovnog DONE.
     """
-    from ops.temperatures import (
-        TEMPERATURE_DUTY_CODE,
-        TemperatureReading,
-        organization_uses_manual_temperature_duty,
-        temperature_duty_progress,
-    )
-
-    if organization is None or user is None:
+    day = hygiene_clock_today(today)
+    assert_hygiene_period_open(check, day)
+    occurrence = find_daily_hygiene_occurrence(check, for_update=True)
+    if occurrence is None:
         return None
-    if source == TemperatureReading.Source.SENSOR:
-        return None
-    if not organization_uses_manual_temperature_duty(organization):
-        return None
-    if day is None:
-        day = timezone.localtime(when, BELGRADE).date()
-    progress = temperature_duty_progress(organization, day)
-    if not progress['complete']:
-        return None
-
-    occurrence = (
-        TaskOccurrence.objects
-        .select_related('organization_task__definition')
-        .filter(
-            organization=organization,
-            organization_task__definition__code=TEMPERATURE_DUTY_CODE,
-            period_start__lte=day,
-            period_end__gte=day,
+    assert_occurrence_not_missed(occurrence)
+    if not period_active_for_occurrence(occurrence, day):
+        raise ValidationError(
+            'Period dnevne higijenske kontrole je istekao. '
+            'Naknadno završavanje redovne kontrole nije dozvoljeno.'
         )
-        .order_by('period_start', 'pk')
-        .first()
-    )
-    if occurrence is None:
-        return None
-    if occurrence.status == TaskOccurrence.Status.DONE and occurrence.done_at is not None:
-        return occurrence
-    if occurrence.status != TaskOccurrence.Status.OPEN:
-        return occurrence
-    if occurrence.organization_task.definition.kind != TaskDefinition.Kind.CONFIRM:
-        return occurrence
-
-    updated = TaskOccurrence.objects.filter(
-        pk=occurrence.pk,
-        organization_id=organization.pk,
-        status=TaskOccurrence.Status.OPEN,
-    ).update(
-        status=TaskOccurrence.Status.DONE,
-        done_by=user,
-        done_at=when,
-    )
-    if updated:
-        occurrence.refresh_from_db()
-    return occurrence
-
-
-def close_hygiene_task(check, user, when):
-    """Zatvori pojavu koja pokriva ovaj OB-11. Ne dira već upisanog izvršioca."""
-    occurrence = _hygiene_occurrence(check)
-    if occurrence is None:
-        return None
     if occurrence.status == TaskOccurrence.Status.DONE and occurrence.done_at is not None:
         if occurrence.hygiene_check_id is None:
             occurrence.hygiene_check = check
             occurrence.save(update_fields=['hygiene_check'])
         return occurrence
+    if occurrence.status != TaskOccurrence.Status.OPEN:
+        raise ValidationError('Samo otvorena dnevna higijenska obaveza se može završiti.')
     occurrence.status = TaskOccurrence.Status.DONE
     occurrence.done_by = user
     occurrence.done_at = when
@@ -531,12 +499,13 @@ def close_hygiene_task(check, user, when):
 
 def sync_hygiene_reopen(check, today=None):
     """Vrati pojavu na open samo dok njen period traje. Zatvoren period ostaje zapis."""
-    if today is None:
-        today = timezone.localtime(timezone.now(), BELGRADE).date()
-    occurrence = _hygiene_occurrence(check)
+    day = hygiene_clock_today(today)
+    occurrence = find_daily_hygiene_occurrence(check, for_update=True)
     if occurrence is None:
         return None
-    if not (occurrence.period_start <= today <= occurrence.period_end):
+    if not period_active_for_occurrence(occurrence, day):
+        return occurrence
+    if occurrence.status == TaskOccurrence.Status.MISSED:
         return occurrence
     occurrence.status = TaskOccurrence.Status.OPEN
     occurrence.done_by = None
@@ -546,13 +515,67 @@ def sync_hygiene_reopen(check, today=None):
     return occurrence
 
 
-def align_completed_hygiene(organization):
-    """Ako OB-11 za taj period već ima završetak, pojava preuzima tog izvršioca."""
+@transaction.atomic
+def reopen_daily_hygiene(check, *, today=None, user=None):
+    """Ponovo otvori OB-11 samo u aktivnom periodu; uskladi occurrence u istoj transakciji.
+
+    H2: completed_by/completed_at ostaju kao trag poslednjeg završetka (nema event audita).
+    HygieneLine rezultati se ne brišu.
+    """
+    from organizations.archiving import assert_organization_operational
+
+    day = hygiene_clock_today(today)
+    locked = lock_hygiene_check(check)
+    assert_organization_operational(locked.organization)
+    if locked.status != HygieneCheck.Status.DONE:
+        raise ValidationError('Samo završena kontrola se može ponovo otvoriti.')
+    assert_hygiene_period_open(locked, day)
+    occurrence = find_daily_hygiene_occurrence(locked, for_update=True)
+    assert_occurrence_not_missed(occurrence)
+    locked.status = HygieneCheck.Status.OPEN
+    # Zadrži completed_by/completed_at kao dokument poslednjeg završetka.
+    locked.save(update_fields=['status', 'updated_at'])
+    sync_hygiene_reopen(locked, today=day)
+    return locked
+
+
+@transaction.atomic
+def complete_daily_hygiene(check, user, when, *, today=None):
+    """Završi OB-11 + t2 u jednoj transakciji sa H2 zaštitama."""
+    from organizations.archiving import assert_organization_operational
+
+    day = hygiene_clock_today(today)
+    locked = lock_hygiene_check(check)
+    assert_organization_operational(locked.organization)
+    if locked.status == HygieneCheck.Status.DONE:
+        return locked
+    assert_hygiene_period_open(locked, day)
+    occurrence = find_daily_hygiene_occurrence(locked, for_update=True)
+    assert_occurrence_not_missed(occurrence)
+    if not locked.required_done:
+        raise ValidationError('Za završetak označi sve svakodnevne (SP) stavke.')
+    locked.status = HygieneCheck.Status.DONE
+    locked.completed_by = user
+    locked.completed_at = when
+    locked.save(update_fields=[
+        'status', 'completed_by', 'completed_at', 'updated_at',
+    ])
+    close_hygiene_task(locked, user, when, today=day)
+    return locked
+
+
+def align_completed_hygiene(organization, *, today=None):
+    """Ako OB-11 za taj period već ima završetak, OPEN pojava preuzima izvršioca.
+
+    H2: nikad ne dira MISSED. Ne promovise istekle OPEN pojave čiji check
+    nije završen unutar perioda.
+    """
+    day = hygiene_clock_today(today)
     rows = (
         TaskOccurrence.objects
         .filter(
             organization=organization,
-            status__in=(TaskOccurrence.Status.OPEN, TaskOccurrence.Status.MISSED),
+            status=TaskOccurrence.Status.OPEN,
             organization_task__definition__record_key='hygiene',
             organization_task__definition__hygiene_line_code='',
         )
@@ -573,6 +596,10 @@ def align_completed_hygiene(organization):
         )
         if check is None:
             continue
+        completed_day = timezone.localtime(check.completed_at, BELGRADE).date()
+        if completed_day > occurrence.period_end and day > occurrence.period_end:
+            # Kasni complete posle perioda — ne usklađuj u DONE.
+            continue
         occurrence.status = TaskOccurrence.Status.DONE
         occurrence.done_by = check.completed_by
         occurrence.done_at = check.completed_at
@@ -581,26 +608,7 @@ def align_completed_hygiene(organization):
 
 
 def _hygiene_occurrence(check):
-    linked = (
-        TaskOccurrence.objects
-        .filter(organization=check.organization, hygiene_check=check)
-        .order_by('period_start', 'pk')
-        .first()
-    )
-    if linked is not None:
-        return linked
-    return (
-        TaskOccurrence.objects
-        .filter(
-            organization=check.organization,
-            organization_task__definition__record_key='hygiene',
-            organization_task__definition__hygiene_line_code='',
-            period_start__lte=check.work_date,
-            period_end__gte=check.work_date,
-        )
-        .order_by('period_start', 'pk')
-        .first()
-    )
+    return find_daily_hygiene_occurrence(check)
 
 
 def _open_legacy_duplicate(item, occurrences):
@@ -619,19 +627,29 @@ def _open_legacy_duplicate(item, occurrences):
 
 def _present(occurrence, today, check, *, from_key='today'):
     definition = occurrence.organization_task.definition
-    current = occurrence.period_start <= today <= occurrence.period_end
+    in_period = occurrence.period_start <= today <= occurrence.period_end
+    now = timezone.now()
+    appeared = occurrence_has_appeared(occurrence, when=now)
+    # H4: operativno „current“ = u periodu i (ako postoji) posle appear_at.
+    current = in_period and appeared
     late = is_late(occurrence)
     overdue_open = (
         occurrence.status == TaskOccurrence.Status.OPEN
         and occurrence.due_at is not None
-        and occurrence.due_at < timezone.now()
+        and occurrence.due_at < now
         and current
     )
-    can_confirm = (
+    # Confirm bez checkliste/napomene: modal. Sa checklistom/napomenom: stranica kao higijena.
+    can_complete_form = (
         definition.kind == TaskDefinition.Kind.CONFIRM
         and occurrence.status == TaskOccurrence.Status.OPEN
         and current
     )
+    can_confirm = False
+    needs_completion_extras = False
+    if can_complete_form or definition.kind == TaskDefinition.Kind.CONFIRM:
+        from ops.custom_tasks import definition_needs_completion_form
+        needs_completion_extras = definition_needs_completion_form(definition)
     href = ''
     meta = _meta(definition, occurrence, check)
     periodic = is_hygiene_periodic_definition(definition)
@@ -646,12 +664,8 @@ def _present(occurrence, today, check, *, from_key='today'):
         periodic_active_today = organization_task_active_on(
             occurrence.organization_task, today,
         )
-    can_complete_periodic = (
-        periodic
-        and occurrence.status == TaskOccurrence.Status.OPEN
-        and current
-        and periodic_active_today
-    )
+    # H3: t2w/t2m više nemaju one-click; idu na checklist detail.
+    can_complete_periodic = False
     if (
         definition.kind == TaskDefinition.Kind.RECORD
         and definition.record_key == 'hygiene'
@@ -660,33 +674,83 @@ def _present(occurrence, today, check, *, from_key='today'):
         href = _hygiene_href(occurrence, check, from_key=from_key)
     elif definition.kind == TaskDefinition.Kind.RECORD and definition.record_key == RECEIVING_KEY:
         href = _receiving_href(occurrence, from_key=from_key)
-    if definition.kind != TaskDefinition.Kind.CONFIRM:
-        can_confirm = False
-    if periodic and occurrence.status == TaskOccurrence.Status.OPEN and current:
-        # NP/MP se završavaju POST akcijom, ne linkom na dnevni OB-11.
-        href = ''
+    if periodic:
         meta = _periodic_meta(occurrence)
+        if occurrence.status == TaskOccurrence.Status.OPEN and current:
+            # Progress ako je snapshot već nastao.
+            draft_items = list(occurrence.check_items.all())
+            if draft_items:
+                done_n = sum(1 for item in draft_items if item.is_done)
+                meta = f'{meta} · {done_n}/{len(draft_items)}'
+            elif not periodic_active_today:
+                can_complete_form = False
 
-    action_label = 'Potvrdi izvršenje' if can_confirm else ''
-    confirm_note = _confirm_note(definition) if can_confirm else ''
-    if (
-        can_confirm
-        and definition.code == 't1'
-        and occurrence.status == TaskOccurrence.Status.OPEN
-        and current
-    ):
-        href, meta, can_confirm, action_label, confirm_note = _temperature_duty_presentation(
+    action_label = 'Potvrdi izvršenje' if can_complete_form else ''
+    confirm_note = _confirm_note(definition) if can_complete_form else ''
+    temperature_duty = None
+    if definition.code == 't1':
+        temperature_duty = _temperature_duty_ui(
             occurrence,
             today,
-            href=href,
-            meta=meta,
-            can_confirm=can_confirm,
-            action_label=action_label,
-            confirm_note=confirm_note,
             from_key=from_key,
+            current=current,
         )
+        if (
+            occurrence.status == TaskOccurrence.Status.OPEN
+            and current
+        ):
+            href = temperature_duty.get('href') or ''
+            meta = temperature_duty.get('meta') or meta
+            action_label = temperature_duty.get('action_label') or ''
+            confirm_note = ''
+            can_complete_form = False
 
-    actionable = bool(href) or can_confirm or can_complete_periodic
+    checklist = []
+    if can_complete_form and needs_completion_extras:
+        checklist = [
+            {'id': item.pk, 'label': item.label}
+            for item in definition.checklist_items.all()
+        ]
+    completion_note = ''
+    completed_checklist = []
+    if occurrence.status == TaskOccurrence.Status.DONE:
+        completion_note = (occurrence.note or '').strip()
+        completed_checklist = [
+            {'id': item.pk, 'label': item.label, 'is_done': item.is_done}
+            for item in occurrence.check_items.all()
+        ]
+    has_completion_detail = bool(
+        occurrence.status == TaskOccurrence.Status.DONE
+        and (
+            completion_note
+            or completed_checklist
+            or definition.is_custom
+            or periodic
+        )
+    )
+    uses_detail_page = bool(
+        definition.kind == TaskDefinition.Kind.CONFIRM
+        and (
+            (can_complete_form and needs_completion_extras)
+            or has_completion_detail
+        )
+    )
+    if uses_detail_page:
+        href = with_from(reverse('task_detail', args=[occurrence.pk]), from_key)
+        if can_complete_form:
+            can_complete_form = False
+            action_label = 'Otvori'
+            draft_items = list(occurrence.check_items.all())
+            if draft_items:
+                done_n = sum(1 for item in draft_items if item.is_done)
+                meta = f'Checklista · {done_n}/{len(draft_items)}'
+            elif checklist:
+                meta = f'Checklista · 0/{len(checklist)}'
+            elif definition.note_policy != TaskDefinition.NotePolicy.NONE:
+                meta = 'Potvrda · napomena'
+            confirm_note = ''
+        checklist = []
+    actionable = bool(href) or can_confirm or can_complete_form or can_complete_periodic
     done_by = occurrence.done_by
     done_by_label = ''
     if done_by is not None:
@@ -704,9 +768,18 @@ def _present(occurrence, today, check, *, from_key='today'):
     if occurrence.done_at is not None:
         done_at_sort = int(occurrence.done_at.timestamp())
 
+    title = definition.title
+    if temperature_duty is not None:
+        title = temperature_duty.get('title') or title
+        # Actionable: continue CTA ili konfiguracija; 0 pozicija nije lažno actionable.
+        actionable = bool(temperature_duty.get('actionable'))
+        if occurrence.status == TaskOccurrence.Status.MISSED:
+            actionable = False
+
     return {
         'id': occurrence.pk,
-        'title': definition.title,
+        'code': definition.code,
+        'title': title,
         'meta': meta,
         'when': _when(occurrence, late),
         'action_label': action_label,
@@ -714,7 +787,24 @@ def _present(occurrence, today, check, *, from_key='today'):
         'done': occurrence.status == TaskOccurrence.Status.DONE,
         'status': occurrence.status,
         'current': current,
-        'can_confirm': can_confirm,
+        # can_confirm ostaje True uz modal — isti tok za katalog i custom.
+        'can_confirm': can_complete_form,
+        'can_complete_form': can_complete_form,
+        'complete_modal_id': f'complete-task-{occurrence.pk}' if can_complete_form else '',
+        'checklist': checklist,
+        'needs_completion_extras': needs_completion_extras,
+        'completion_note': completion_note,
+        'completed_checklist': completed_checklist,
+        'has_completion_detail': has_completion_detail,
+        # Detalji idu na stranicu (kao higijena); modal samo ako nema href.
+        'detail_modal_id': (
+            f'task-detail-{occurrence.pk}'
+            if has_completion_detail and not uses_detail_page
+            else ''
+        ),
+        'note_policy': definition.note_policy,
+        'note_required': definition.note_policy == TaskDefinition.NotePolicy.REQUIRED,
+        'is_custom': definition.is_custom,
         'can_create_receiving': False,
         'href': href,
         'priority': 'high' if occurrence.status == TaskOccurrence.Status.MISSED or late or overdue_open else 'normal',
@@ -747,6 +837,8 @@ def _present(occurrence, today, check, *, from_key='today'):
             if occurrence.status == TaskOccurrence.Status.DONE
             else (_format_moment(occurrence.due_at) or occurrence.period_end.strftime('%d.%m.%Y.'))
         ),
+        'is_temperature_duty': temperature_duty is not None,
+        'temperature_duty': temperature_duty,
     }
 
 
@@ -838,6 +930,244 @@ def _result_label(occurrence):
     return ''
 
 
+TEMPERATURE_DUTY_UI_TITLE = 'Dnevna kontrola temperatura'
+TEMPERATURE_DUTY_PREVIEW_LIMIT = 3
+
+
+def _spot_measure_href(spot_id, from_key, *, backup=False):
+    url = (
+        reverse('temperature_spot_history', args=[spot_id])
+        + '?period=24h&parameter=temperature&unos=1'
+    )
+    if backup:
+        url += '&rezerva=1'
+    return with_from(url, from_key)
+
+
+def _temperature_duty_continue(progress, from_key):
+    """Primarna akcija: prva ručna rupa, ili rezervni unos ako je senzorski prozor istekao."""
+    items = progress.get('items') or []
+    missing = [item for item in items if not item.get('is_covered')]
+    for item in missing:
+        if item.get('action_key') == 'measure':
+            return (
+                _spot_measure_href(item['cold_spot_id'], from_key),
+                'Nastavi merenje',
+            )
+    for item in missing:
+        if item.get('action_key') == 'backup':
+            return (
+                _spot_measure_href(item['cold_spot_id'], from_key, backup=True),
+                'Rezervno merenje',
+            )
+    if progress.get('total'):
+        return with_from(reverse('temperatures'), from_key), 'Pregled temperatura'
+    return '', ''
+
+
+def _temperature_duty_groups(items):
+    """Grupisanje po prostoriji; uncovered prvo unutar grupe."""
+    groups = {}
+    order = []
+    for item in items:
+        key = item.get('room_label') or 'Ostalo'
+        if key not in groups:
+            groups[key] = []
+            order.append(key)
+        groups[key].append(item)
+    result = []
+    for key in order:
+        rows = groups[key]
+        rows.sort(key=lambda row: (1 if row.get('is_covered') else 0, row.get('spot_label') or ''))
+        result.append({'label': key, 'items': rows})
+    return result
+
+
+def _temperature_duty_progress_label(progress, *, occurrence=None):
+    measured = progress.get('measured') or 0
+    exempted = progress.get('exempted') or 0
+    total = progress.get('total') or 0
+    remaining = progress.get('remaining')
+    if remaining is None:
+        remaining = max(total - measured - exempted, 0)
+    if total == 0:
+        return 'Nema konfigurisanih mernih pozicija'
+    if progress.get('all_exempted') or (
+        occurrence is not None
+        and occurrence.status == TaskOccurrence.Status.CANCELLED
+        and (occurrence.note or '') == 't1:all_obligations_exempted'
+    ):
+        return f'Sve pozicije izuzete ({exempted}/{total}) — nije izvršeno merenje'
+    if (
+        occurrence is not None
+        and occurrence.status == TaskOccurrence.Status.DONE
+        and exempted
+    ) or (
+        progress.get('complete') and exempted and measured
+    ):
+        return (
+            f'Kontrola završena uz izuzeće · '
+            f'Izmereno {measured} · Izuzeto {exempted} · Preostalo 0'
+        )
+    if exempted:
+        return f'Izmereno {measured} · Izuzeto {exempted} · Preostalo {remaining}'
+    return f'{measured} od {total} pozicija izmereno'
+
+
+def _temperature_duty_ui(occurrence, today, *, from_key, current):
+    """UI paket za t1 karticu — brojači i statusi iz B2 progress-a."""
+    from ops.temperature_duty import (
+        T1_NOTE_ALL_EXEMPTED,
+        T1_NOTE_NO_SPOTS,
+        T1_NOTE_WITH_EXEMPTION,
+        temperature_duty_progress,
+    )
+
+    progress = temperature_duty_progress(occurrence.organization, today)
+    measured = progress['measured']
+    exempted = progress.get('exempted') or 0
+    remaining = progress.get('remaining')
+    if remaining is None:
+        remaining = max((progress['total'] or 0) - measured - exempted, 0)
+    total = progress['total']
+    late = is_late(occurrence)
+    when_label = _when(occurrence, late)
+    due_label = _format_moment(occurrence.due_at) or when_label
+    items = list(progress.get('items') or [])
+    missing_items = [item for item in items if not item.get('is_covered')]
+    preview = missing_items[:TEMPERATURE_DUTY_PREVIEW_LIMIT]
+    if len(preview) < TEMPERATURE_DUTY_PREVIEW_LIMIT:
+        for item in items:
+            if item.get('is_covered') and item not in preview:
+                preview.append(item)
+            if len(preview) >= TEMPERATURE_DUTY_PREVIEW_LIMIT:
+                break
+
+    progress_label = _temperature_duty_progress_label(progress, occurrence=occurrence)
+    note = occurrence.note or ''
+
+    if (
+        total == 0
+        or note == T1_NOTE_NO_SPOTS
+        or (
+            occurrence.status == TaskOccurrence.Status.CANCELLED
+            and note == T1_NOTE_NO_SPOTS
+        )
+    ):
+        progress_label = 'Nema konfigurisanih mernih pozicija'
+        meta = f'{progress_label} · {when_label}'
+        href = ''
+        action_label = ''
+        actionable = False
+        state = 'empty'
+    elif (
+        progress.get('all_exempted')
+        or note == T1_NOTE_ALL_EXEMPTED
+        or (
+            occurrence.status == TaskOccurrence.Status.CANCELLED
+            and note == T1_NOTE_ALL_EXEMPTED
+        )
+    ):
+        meta = f'{progress_label} · {when_label}'
+        href = with_from(reverse('temperatures'), from_key)
+        action_label = 'Pregled'
+        actionable = True
+        state = 'all_exempted'
+    elif progress['complete'] or occurrence.status == TaskOccurrence.Status.DONE:
+        meta = f'OB-10 · {measured}/{total} · {when_label}'
+        if exempted or note == T1_NOTE_WITH_EXEMPTION:
+            meta = f'OB-10 · uz izuzeće · {when_label}'
+        href = with_from(reverse('temperatures'), from_key)
+        action_label = 'Pregled'
+        actionable = True
+        state = 'complete'
+    elif occurrence.status == TaskOccurrence.Status.MISSED:
+        meta = f'OB-10 · propušteno · {when_label}'
+        href = ''
+        action_label = ''
+        actionable = False
+        state = 'missed'
+    else:
+        meta = f'OB-10 · {measured}/{total} · {when_label}'
+        if exempted:
+            meta = f'OB-10 · {measured}+{exempted}/{total} · {when_label}'
+        href, action_label = _temperature_duty_continue(progress, from_key)
+        if measured == 0 and exempted == 0 and action_label == 'Nastavi merenje':
+            action_label = 'Započni merenje'
+        actionable = bool(href)
+        state = 'open'
+        # Samo senzor čeka u prozoru — nema lažnog „meri ručno“.
+        if actionable and action_label == 'Pregled temperatura':
+            only_sensor_wait = missing_items and all(
+                item.get('status_key') == 'wait_sensor'
+                and item.get('sensor_phase') in {'before', 'open'}
+                for item in missing_items
+            )
+            if only_sensor_wait:
+                action_label = 'Status očitavanja'
+
+    covered = measured + exempted
+    pct = int(round((covered / total) * 100)) if total else 0
+    done_at_label = ''
+    if occurrence.status == TaskOccurrence.Status.DONE and occurrence.done_at:
+        done_at_label = _format_moment(occurrence.done_at) or ''
+
+    compact_action = action_label
+    if action_label in {'Nastavi merenje', 'Započni merenje', 'Rezervno merenje'}:
+        compact_action = 'Nastavi'
+    elif action_label in {'Pregled', 'Pregled temperatura', 'Status očitavanja'}:
+        compact_action = action_label.split()[0]
+
+    if total and exempted:
+        compact_label = f'Izmereno {measured} · Izuzeto {exempted} · Preostalo {remaining}'
+    elif total:
+        compact_label = f'{measured}/{total} pozicija izmereno'
+    else:
+        compact_label = progress_label
+
+    return {
+        'title': TEMPERATURE_DUTY_UI_TITLE,
+        'document_code': 'OB-10',
+        'meta': meta,
+        'href': href,
+        'action_label': action_label,
+        'compact_action_label': compact_action,
+        'actionable': actionable,
+        'state': state,
+        'measured': measured,
+        'exempted': exempted,
+        'remaining': remaining,
+        'total': total,
+        'pct': pct,
+        'progress_label': progress_label,
+        'compact_label': compact_label,
+        'due_label': due_label,
+        'when_label': when_label,
+        'done_at_label': done_at_label,
+        'items': items,
+        'preview_items': preview,
+        'missing_count': len(missing_items),
+        'groups': _temperature_duty_groups(items),
+        'show_expand': total > TEMPERATURE_DUTY_PREVIEW_LIMIT,
+        'settings_url': reverse('settings_section', args=['temperatura']),
+        'temps_url': with_from(reverse('temperatures'), from_key),
+        'current': current,
+        'can_exempt': False,
+    }
+
+
+def _temperature_duty_meta(progress):
+    if progress['total'] == 0:
+        return 'Nema konfigurisanih mernih pozicija'
+    exempted = progress.get('exempted') or 0
+    if exempted:
+        return (
+            f"OB-10 · Izmereno {progress['measured']} · "
+            f"Izuzeto {exempted} · Preostalo {progress.get('remaining', 0)}"
+        )
+    return f"OB-10 · {progress['measured']}/{progress['total']} merenja"
+
+
 def _temperature_duty_presentation(
     occurrence,
     today,
@@ -849,53 +1179,15 @@ def _temperature_duty_presentation(
     confirm_note,
     from_key,
 ):
-    """Ručni t1 vodi na OB-10; potvrda tek kad su sve pozicije izmerene.
-
-    IoT režim zadržava običnu potvrdu — senzori ne zatvaraju t1.
-    Poseban zadatak fizičkog pregleda opreme ovde se ne pravi.
-    """
-    from ops.temperatures import (
-        organization_uses_manual_temperature_duty,
-        temperature_duty_progress,
-    )
-
-    organization = occurrence.organization
-    if not organization_uses_manual_temperature_duty(organization):
-        return (
-            href,
-            meta,
-            can_confirm,
-            action_label,
-            (
-                'Potvrđuješ dnevnu kontrolu uz automatski monitoring. '
-                'Senzorska merenja ne zatvaraju ovaj zadatak.'
-            ),
-        )
-
-    progress = temperature_duty_progress(organization, today)
-    when_label = _when(occurrence, is_late(occurrence))
-    meta = f'{_temperature_duty_meta(progress)} · {when_label}'
-    if progress['complete']:
-        return (
-            '',
-            meta,
-            True,
-            'Potvrdi izvršenje',
-            'Sva merenja za danas su upisana. Potvrda zatvara dnevnu obavezu.',
-        )
+    """Kompatibilni wrapper — B3 koristi `_temperature_duty_ui`."""
+    ui = _temperature_duty_ui(occurrence, today, from_key=from_key, current=True)
     return (
-        with_from(reverse('temperatures'), from_key),
-        meta,
+        ui.get('href') or '',
+        ui.get('meta') or meta,
         False,
-        'Unesi temperature',
+        ui.get('action_label') or '',
         '',
     )
-
-
-def _temperature_duty_meta(progress):
-    if progress['total'] == 0:
-        return 'Nema aktivnih mernih pozicija'
-    return f"OB-10 · {progress['measured']}/{progress['total']} merenja"
 
 
 def _confirm_note(definition):
@@ -911,10 +1203,10 @@ def _confirm_note(definition):
 
 def _meta(definition, occurrence, check):
     parts = []
-    if definition.kind == TaskDefinition.Kind.RECORD and definition.record_key == 'hygiene':
-        if definition.hygiene_line_code:
-            parts.append('Periodična kontrola')
-        elif check is not None and occurrence.status == TaskOccurrence.Status.OPEN:
+    if is_hygiene_periodic_definition(definition):
+        parts.append('Periodična kontrola')
+    elif definition.kind == TaskDefinition.Kind.RECORD and definition.record_key == 'hygiene':
+        if check is not None and occurrence.status == TaskOccurrence.Status.OPEN:
             parts.append(required_progress_label(check))
         else:
             parts.append('Dnevna kontrola')
@@ -1000,23 +1292,23 @@ def _rank(status):
 
 
 def complete_task(occurrence, user, when):
-    from django.core.exceptions import ValidationError
+    from ops.temperature_duty import TEMPERATURE_DUTY_CODE, reject_manual_t1_confirm
+    from ops.task_appear import assert_occurrence_appeared
+    from organizations.archiving import assert_organization_operational
 
-    from ops.temperatures import (
-        organization_uses_manual_temperature_duty,
-        temperature_duty_progress,
-    )
-
+    assert_organization_operational(occurrence.organization)
     definition = occurrence.organization_task.definition
+    # H2: dnevni t2 se zatvara samo preko OB-11 (close/complete_daily_hygiene).
+    if is_daily_hygiene_occurrence(occurrence):
+        return False
+    # H3: t2w/t2m samo preko checklist detail (complete_custom_confirm).
+    if is_hygiene_periodic_definition(definition):
+        return False
     if definition.kind != TaskDefinition.Kind.CONFIRM:
         return False
-    if definition.code == 't1' and organization_uses_manual_temperature_duty(occurrence.organization):
-        day = occurrence.period_start
-        progress = temperature_duty_progress(occurrence.organization, day)
-        if not progress['complete']:
-            raise ValidationError(
-                'Unesi današnje temperature za sve aktivne merne pozicije pre potvrde.'
-            )
+    if definition.code == TEMPERATURE_DUTY_CODE:
+        reject_manual_t1_confirm()
+    assert_occurrence_appeared(occurrence, when=when)
     return TaskOccurrence.objects.filter(
         pk=occurrence.pk,
         organization_id=occurrence.organization_id,

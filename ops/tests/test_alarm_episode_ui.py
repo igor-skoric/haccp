@@ -104,9 +104,9 @@ class AlarmEpisodeUITests(TestCase):
         self.assertNotContains(response, '?tab=manual')
         self.assertEqual(response.context['episode_counts']['active'], 0)
         needs = self.client.get(reverse('alerts') + '?tab=needs')
-        self.assertContains(needs, 'Nema stavki koje čekaju obradu')
+        self.assertContains(needs, 'Nema stavki sa potrebnom reakcijom')
         history = self.client.get(reverse('alerts') + '?tab=history')
-        self.assertContains(history, 'Još nema obrađenih epizoda')
+        self.assertContains(history, 'Još nema rešenih alarma')
         # Stari link ?tab=manual → Aktivni
         manual = self.client.get(reverse('alerts') + '?tab=manual')
         self.assertEqual(manual.status_code, 302)
@@ -139,7 +139,7 @@ class AlarmEpisodeUITests(TestCase):
         self.assertEqual(response.context['episode_counts']['active'], 0)
         self.assertEqual(response.context['episode_counts']['needs_handling'], 1)
         self.assertEqual(response.context['episode_counts']['history'], 0)
-        self.assertContains(response, 'Oporavljeno — čeka obradu')
+        self.assertContains(response, 'Potrebna reakcija')
         self.assertContains(response, reverse('alarm_episode_detail', args=[ep.pk]))
         active_tab = self.client.get(reverse('alerts') + '?tab=active')
         self.assertContains(active_tab, 'Nema aktivnih alarma')
@@ -238,7 +238,7 @@ class AlarmEpisodeUITests(TestCase):
         self.assertEqual(response.context['episode_counts']['history'], 1)
         self.assertContains(response, 'Istorija')
         self.assertContains(response, reverse('alarm_episode_detail', args=[ep.pk]))
-        self.assertContains(response, 'Oporavljeno · obrađeno')
+        self.assertContains(response, 'Rešeno')
 
     def test_tenant_isolation_404(self):
         ep = self._active_episode()

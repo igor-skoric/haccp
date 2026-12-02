@@ -15,7 +15,7 @@ from ops.alarm_episodes import ObservationInput, process_observations
 from ops.models import AlarmEpisode, AlarmObservation, ColdSpot, MeasurementParameter
 from ops.temperature_board import temperature_board
 from ops.temperatures import ensure_cold_spots, record_temperature, update_cold_spot_config
-from organizations.models import Industry, Organization, OrganizationSettings
+from organizations.models import Industry, Organization, OrganizationSettings, Room
 
 BELGRADE = ZoneInfo('Europe/Belgrade')
 
@@ -82,12 +82,145 @@ class TemperatureBoardUiTests(TestCase):
         self.assertEqual(page.context['temp_counts']['ok'], 0)
         self.assertEqual(page.context['temp_counts']['alarm'], 0)
         self.assertEqual(len(page.context['temp_cards']), 4)
+        self.assertGreaterEqual(len(page.context['temp_groups']), 2)
+        self.assertContains(page, 'Vitrina 1')
+        self.assertTrue(page.context['show_room_filter'])
+        self.assertContains(page, 'temps-room-filter')
+        self.assertContains(page, 'id="temps-room-select"')
+        self.assertContains(page, 'Brojači se odnose na ceo objekat')
+        self.assertNotContains(page, 'temps-room-tabs')
         for spot in self.spots:
             self.assertContains(page, str(spot))
             self.assertContains(
                 page,
                 reverse('temperature_spot_history', args=[spot.pk]),
             )
+
+    def test_room_filter_shows_only_selected_group(self):
+        room = self.spot.room
+        self.assertIsNotNone(room)
+        with self.at_now():
+            page = self.client.get(
+                reverse('temperatures') + f'?prostorija={room.pk}',
+            )
+        self.assertEqual(page.status_code, 200)
+        self.assertEqual(page.context['active_group'], str(room.pk))
+        self.assertEqual(page.context['filtered_spot_count'], 2)
+        self.assertEqual(page.context['temp_counts']['total'], 4)
+        self.assertContains(page, 'Poništi')
+        sections = page.context['temp_sections']
+        self.assertEqual(len(sections), 1)
+        self.assertEqual(len(sections[0]['cards']), 2)
+        labels = {card['label'] for card in sections[0]['cards']}
+        self.assertEqual(labels, {'Gornja polica', 'Donja polica'})
+
+    def test_room_filter_invalid_and_foreign_redirect_to_all(self):
+        foreign_room = ColdSpot.objects.filter(organization=self.other).first().room
+        self.assertIsNotNone(foreign_room)
+        with self.at_now():
+            invalid = self.client.get(reverse('temperatures') + '?prostorija=999999')
+            foreign = self.client.get(
+                reverse('temperatures') + f'?prostorija={foreign_room.pk}',
+            )
+        self.assertEqual(invalid.status_code, 302)
+        self.assertIn('parameter=temperature', invalid.url)
+        self.assertNotIn('prostorija=', invalid.url)
+        self.assertEqual(foreign.status_code, 302)
+        self.assertNotIn('prostorija=', foreign.url)
+
+    def test_room_filter_empty_room_and_unassigned_spots(self):
+        empty_room = Room.objects.create(
+            organization=self.org,
+            name='Magacin prazan',
+            sort_order=90,
+        )
+        orphan = ColdSpot.objects.create(
+            organization=self.org,
+            label='Ručna polica',
+            room=None,
+            group_name='',
+            sort_order=99,
+            is_active=True,
+        )
+        with self.at_now():
+            page = self.client.get(
+                reverse('temperatures') + f'?prostorija={empty_room.pk}',
+            )
+        self.assertEqual(page.status_code, 200)
+        self.assertEqual(page.context['active_group'], str(empty_room.pk))
+        self.assertEqual(page.context['filtered_spot_count'], 0)
+        self.assertEqual(page.context['temp_sections'], [])
+        self.assertContains(page, 'Nema mernih pozicija u ovoj prostoriji')
+        self.assertEqual(page.context['temp_counts']['total'], 5)
+
+        options = {opt['key']: opt for opt in page.context['room_filter_options']}
+        self.assertIn(str(empty_room.pk), options)
+        self.assertEqual(options[str(empty_room.pk)]['count'], 0)
+        self.assertIn('_', options)
+        self.assertGreaterEqual(options['_']['count'], 1)
+
+        with self.at_now():
+            unassigned = self.client.get(reverse('temperatures') + '?prostorija=_')
+        self.assertEqual(unassigned.status_code, 200)
+        self.assertEqual(unassigned.context['active_group'], '_')
+        labels = {
+            card['label']
+            for section in unassigned.context['temp_sections']
+            for card in section['cards']
+        }
+        self.assertIn(orphan.label, labels)
+
+    def test_room_filter_many_rooms_enables_searchable_combobox(self):
+        for index in range(10):
+            Room.objects.create(
+                organization=self.org,
+                name=f'Extra soba {index}',
+                sort_order=100 + index,
+            )
+        with self.at_now():
+            page = self.client.get(reverse('temperatures'))
+        self.assertGreaterEqual(len(page.context['room_filter_options']), 10)
+        self.assertContains(page, 'data-searchable')
+        self.assertContains(page, 'data-room-combo')
+
+    def test_room_filter_hidden_when_only_one_specific_group(self):
+        solo = Organization.objects.create(name='Jedna soba', industry=self.org.industry)
+        OrganizationSettings.objects.create(
+            organization=solo,
+            temp_min_c=Decimal('2.0'),
+            temp_max_c=Decimal('8.0'),
+        )
+        room = Room.objects.create(organization=solo, name='Kuhinja', sort_order=1)
+        spot = ColdSpot.objects.create(
+            organization=solo,
+            label='Frizider',
+            room=room,
+            group_name=room.name,
+            is_active=True,
+        )
+        user = User.objects.create_user(
+            username='solo-staff',
+            password='test-pass',
+            organization=solo,
+            role=User.Role.STAFF,
+        )
+        self.client.force_login(user)
+        with self.at_now(), patch(
+            'ops.views.ensure_cold_spots',
+            return_value=[spot],
+        ), patch(
+            'ops.temperature_board.ensure_cold_spots',
+            return_value=[spot],
+        ):
+            page = self.client.get(reverse('temperatures'))
+        self.assertEqual(page.status_code, 200)
+        self.assertEqual(
+            [opt['key'] for opt in page.context['room_filter_options'] if opt['key']],
+            [str(room.pk)],
+        )
+        self.assertFalse(page.context['show_room_filter'])
+        self.assertNotContains(page, 'temps-room-filter')
+        self.assertContains(page, 'Frizider')
 
     def test_summary_counts_after_manual_ok_and_missing(self):
         with self.at_now():
@@ -114,7 +247,6 @@ class TemperatureBoardUiTests(TestCase):
         with self.at_now():
             page = self.client.get(reverse('temperatures'))
         self.assertContains(page, 'Aktivan alarm')
-        self.assertContains(page, 'Alarmni incident')
 
     def test_active_alarm_episode_on_card(self):
         update_cold_spot_config(
@@ -122,6 +254,7 @@ class TemperatureBoardUiTests(TestCase):
             monitoring_enabled=True,
             alarm_tolerance_minutes=10,
             recovery_good_readings=2,
+            reason='test',
         )
         process_observations(self.org, [
             ObservationInput(
@@ -149,7 +282,6 @@ class TemperatureBoardUiTests(TestCase):
         self.assertEqual(board['counts']['alarm'], 1)
         self.assertContains(page, 'Aktivan alarm')
         self.assertContains(page, reverse('alarm_episode_detail', args=[episode.pk]))
-        self.assertContains(page, 'Alarmni incident')
 
     def test_recovered_episode_not_active(self):
         update_cold_spot_config(
@@ -157,6 +289,7 @@ class TemperatureBoardUiTests(TestCase):
             monitoring_enabled=True,
             alarm_tolerance_minutes=10,
             recovery_good_readings=2,
+            reason='test',
         )
         t0 = self.now
         process_observations(self.org, [
@@ -195,6 +328,7 @@ class TemperatureBoardUiTests(TestCase):
             self.org, self.owner, self.spot,
             monitoring_enabled=True,
             missing_reading_threshold_minutes=60,
+            reason='test',
         )
         process_observations(self.org, [
             ObservationInput(
@@ -211,61 +345,35 @@ class TemperatureBoardUiTests(TestCase):
         self.assertEqual(card['status'], 'ok')
         self.assertContains(page, 'Simulacija')
 
-    def test_manual_form_closed_by_default(self):
+    def test_board_has_no_manual_entry_block(self):
         page = self.client.get(reverse('temperatures'))
-        self.assertFalse(page.context['manual_form_open'])
-        self.assertContains(page, 'Ručna evidencija')
-        self.assertContains(page, '+ Unesi merenje')
-        self.assertContains(page, 'Danas popunjeno')
-        self.assertNotContains(page, '<details class="temps-manual" id="rucni-unos" open')
+        self.assertEqual(page.status_code, 200)
+        self.assertNotContains(page, 'Ručna evidencija')
+        self.assertNotContains(page, 'id="rucni-unos"')
+        self.assertNotContains(page, '+ Unesi merenje')
+        self.assertNotIn('manual_form_open', page.context)
+        self.assertNotIn('form', page.context)
 
-    def test_manual_form_opens_for_spot_and_validation_error(self):
-        opened = self.client.get(reverse('temperatures') + f'?spot={self.spot.pk}')
-        self.assertTrue(opened.context['manual_form_open'])
-        self.assertContains(opened, '<details class="temps-manual" id="rucni-unos" open')
-        self.assertEqual(
-            opened.context['form']['cold_spot'].value(),
-            self.spot.pk,
-        )
-        self.assertContains(
-            opened,
-            f'<option value="{self.spot.pk}" selected',
-            html=False,
-        )
-
-        invalid = self.client.post(reverse('temperatures'), {
-            'cold_spot': '',
-            'value_c': '',
-            'corrective_action': '',
-        })
-        self.assertEqual(invalid.status_code, 200)
-        self.assertTrue(invalid.context['manual_form_open'])
-        self.assertTrue(invalid.context['form'].errors)
-        self.assertContains(invalid, '<details class="temps-manual" id="rucni-unos" open')
-
-    def test_manual_entry_still_works(self):
+    def test_manual_entry_via_spot_history(self):
+        history = reverse('temperature_spot_history', args=[self.spot.pk])
         with self.at_now():
-            response = self.client.post(reverse('temperatures'), {
-                'cold_spot': self.spot.pk,
+            response = self.client.post(history + '?period=24h&parameter=temperature', {
                 'value_c': '6.5',
                 'corrective_action': '',
             })
             self.assertEqual(response.status_code, 302)
             page = self.client.get(reverse('temperatures'))
-        self.assertFalse(page.context['manual_form_open'])
-        self.assertContains(page, 'Ručna evidencija')
         self.assertContains(page, '6,5')
-        self.assertContains(page, 'id="rucni-unos"')
         other = self.spots[1]
         self.assertContains(page, reverse('temperature_spot_history', args=[other.pk]))
-        self.assertNotContains(page, 'Unesi ručno')
+        self.assertNotContains(page, 'Ručna evidencija')
 
     def test_history_link_and_responsive_structure(self):
         page = self.client.get(reverse('temperatures'))
         self.assertContains(page, 'temps-page')
         self.assertContains(page, 'temps-stats')
         self.assertContains(page, 'temps-spot-list')
-        self.assertContains(page, 'temps-manual-summary')
+        self.assertNotContains(page, 'temps-manual-summary')
         self.assertNotContains(page, 'Istorija i grafikon')
         self.assertNotContains(page, 'Unesi ručno')
         self.assertContains(page, reverse('temperature_spot_history', args=[self.spot.pk]))
@@ -314,4 +422,8 @@ class TemperatureBoardUiTests(TestCase):
         humid = self.client.get(reverse('temperatures') + '?parameter=humidity')
         self.assertEqual(humid.context['temp_parameter'], 'humidity')
         self.assertEqual(len(humid.context['temp_cards']), 1)
-        self.assertContains(humid, str(self.spot))
+        self.assertContains(humid, self.spot.label)
+        self.assertContains(
+            humid,
+            reverse('temperature_spot_history', args=[self.spot.pk]),
+        )

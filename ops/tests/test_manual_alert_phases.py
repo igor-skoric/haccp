@@ -2,9 +2,11 @@
 
 from datetime import datetime, timedelta
 from decimal import Decimal
+from unittest.mock import patch
 
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 
 from accounts.models import User
 from ops.alarm_episodes import record_alarm_reaction
@@ -52,6 +54,21 @@ class ManualAlertPhaseTests(TestCase):
     def setUp(self):
         self.client.force_login(self.staff)
 
+    def freeze(self, moment=NOW):
+        """Uskladi timezone.now / localdate / task_clock_date sa fiksnim NOW."""
+
+        def _now():
+            return moment
+
+        def _localdate():
+            return timezone.localtime(moment, BELGRADE).date()
+
+        return patch.multiple(
+            'django.utils.timezone',
+            now=_now,
+            localdate=_localdate,
+        )
+
     def test_nine_degrees_without_reaction(self):
         reading = record_temperature(self.org, self.staff, self.spot, '9.0', when=NOW)
         ep = AlarmEpisode.objects.get(organization=self.org, source=AlarmEpisode.Source.MANUAL)
@@ -74,28 +91,33 @@ class ManualAlertPhaseTests(TestCase):
         self.assertEqual(home.context['attention']['primary']['title'], 'Temperatura iznad granice')
 
     def test_reaction_without_remeasurement(self):
-        reading = record_temperature(self.org, self.staff, self.spot, '9.0', when=NOW)
-        ep = AlarmEpisode.objects.get(organization=self.org, source=AlarmEpisode.Source.MANUAL)
-        response = self.client.post(reverse('alarm_episode_react', args=[ep.pk]), {
-            'note': 'Proizvodi premešteni',
-        })
-        self.assertEqual(response.status_code, 302)
-        ep.refresh_from_db()
-        self.assertTrue(ep.has_reaction)
-        self.assertIsNone(ep.recovered_at)
-        self.assertTrue(ep.is_active_alarm)
-        reading.refresh_from_db()
-        self.assertEqual(reading.value_c, Decimal('9.0'))
+        with self.freeze():
+            reading = record_temperature(self.org, self.staff, self.spot, '9.0', when=NOW)
+            ep = AlarmEpisode.objects.get(organization=self.org, source=AlarmEpisode.Source.MANUAL)
+            response = self.client.post(reverse('alarm_episode_react', args=[ep.pk]), {
+                'note': 'Proizvodi premešteni',
+            })
+            self.assertEqual(response.status_code, 302)
+            ep.refresh_from_db()
+            self.assertTrue(ep.has_reaction)
+            self.assertIsNone(ep.recovered_at)
+            self.assertTrue(ep.is_active_alarm)
+            reading.refresh_from_db()
+            self.assertEqual(reading.value_c, Decimal('9.0'))
 
-        page = self.client.get(reverse('alerts') + '?tab=active')
-        self.assertContains(page, 'Aktivan alarm')
-        self.assertContains(page, 'Reakcija')
-        detail = self.client.get(reverse('alarm_episode_detail', args=[ep.pk]))
-        self.assertContains(detail, 'Proizvodi premešteni')
+            page = self.client.get(reverse('alerts') + '?tab=active')
+            self.assertContains(page, 'Aktivan alarm')
+            self.assertContains(page, 'Reakcija evidentirana')
+            detail = self.client.get(reverse('alarm_episode_detail', args=[ep.pk]))
+            self.assertContains(detail, 'Proizvodi premešteni')
+            self.assertContains(
+                detail,
+                'temperaturno odstupanje još traje',
+            )
 
-        home = self.client.get(reverse('today'))
-        self.assertEqual(home.context['attention']['primary']['kind'], 'episode')
-        self.assertEqual(home.context['temp_status']['tone'], 'bad')
+            home = self.client.get(reverse('today'))
+            self.assertEqual(home.context['attention']['primary']['kind'], 'episode')
+            self.assertEqual(home.context['temp_status']['tone'], 'bad')
 
     def test_reaction_then_within_limits(self):
         first = record_temperature(self.org, self.staff, self.spot, '9.0', when=NOW)
@@ -112,7 +134,7 @@ class ManualAlertPhaseTests(TestCase):
         self.assertTrue(ep.has_reaction)
 
         page = self.client.get(reverse('alerts') + '?tab=history')
-        self.assertContains(page, 'Oporavljeno · obrađeno')
+        self.assertContains(page, 'Rešeno')
         home = self.client.get(reverse('today'))
         self.assertNotEqual(
             home.context['attention'] and home.context['attention']['primary']['kind'],

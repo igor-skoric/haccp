@@ -78,7 +78,8 @@ class TasksUiTests(TestCase):
         self.assertEqual(active.context['tasks_tab'], 'active')
         self.assertEqual(done.context['tasks_tab'], 'done')
         self.assertEqual(missed.context['tasks_tab'], 'missed')
-        self.assertContains(active, 'csrfmiddlewaretoken')
+        self.assertContains(active, 'tasks-receiving-btn')
+        self.assertContains(active, reverse('receiving_list'))
         invalid = self.client.get(reverse('tasks') + '?tab=unknown')
         self.assertEqual(invalid.context['tasks_tab'], 'active')
 

@@ -50,7 +50,7 @@
         {% endfor %}
       </div>
     {% else %}
-      {% include 'partials/_empty_state.html' with message='Nema zapisa.' %}
+      {% include 'partials/_empty_state.html' with icon='clipboard' title='Nema zapisa.' description='Evidencija higijene za ovaj period još nije započeta.' %}
     {% endif %}
   </div>
 </section>

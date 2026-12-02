@@ -58,14 +58,13 @@ class TempAlertsUxTests(TestCase):
     def test_temperatures_show_manual_source_and_history_link(self):
         page = self.client.get(reverse('temperatures'))
         self.assertEqual(page.status_code, 200)
-        self.assertContains(page, 'Ručna evidencija')
-        self.assertContains(page, '+ Unesi merenje')
+        self.assertNotContains(page, 'Ručna evidencija')
+        self.assertNotContains(page, '+ Unesi merenje')
         self.assertContains(page, 'Nema današnjeg merenja')
         self.assertContains(page, reverse('temperature_spot_history', args=[self.spot.pk]))
         self.assertNotContains(page, 'Istorija i grafikon')
         self.assertNotContains(page, 'Unesi ručno')
         self.assertNotContains(page, 'online')
-        self.assertFalse(page.context['manual_form_open'])
 
     def test_humidity_unit_on_history_page(self):
         page = self.client.get(
@@ -108,7 +107,7 @@ class TempAlertsUxTests(TestCase):
             ),
         ])
         page = self.client.get(reverse('alerts') + '?tab=needs')
-        self.assertContains(page, 'Oporavljeno')
+        self.assertContains(page, 'Potrebna reakcija')
         self.assertEqual(page.context['episode_counts']['active'], 0)
         self.assertEqual(page.context['alerts_tab'], 'needs')
         # Jedna epizoda — ne duplirana u više sekcija
@@ -139,16 +138,16 @@ class TempAlertsUxTests(TestCase):
         self.assertEqual(detail.status_code, 200)
         self.assertContains(detail, 'Potvrdi alarm')
         self.assertContains(detail, 'Reakcije zaposlenih')
-        self.assertContains(detail, 'ne zatvara incident')
-        self.assertContains(detail, 'Aktivno')
+        self.assertContains(detail, 'ne zatvara alarm')
+        self.assertContains(detail, 'Aktivan alarm')
         self.assertContains(detail, 'Nije potvrđeno')
-        self.assertContains(detail, 'Čeka reakciju')
+        self.assertContains(detail, 'Bez reakcije')
         self.assertContains(detail, 'Poslednje očitavanje u epizodi')
         self.assertContains(detail, 'Tehnički detalji')
         self.assertContains(detail, 'Pregled događaja')
         self.assertNotContains(detail, 'episode-status-card')
         self.assertNotContains(detail, 'Oporavljeno · obrađeno')
-        self.assertNotContains(detail, 'Rešeno')
+        self.assertEqual(detail.context['detail']['tech_status'], 'Aktivan alarm')
         self.assertNotContains(detail, 'Verifikovano')
         self.assertEqual(detail.context['back_url'], reverse('alerts'))
         # Jedan mehanizam nazad: header back_url, bez inline ← linka
@@ -191,7 +190,7 @@ class TempAlertsUxTests(TestCase):
         detail = self.client.get(reverse('alarm_episode_detail', args=[ep.pk]))
         self.assertEqual(detail.status_code, 200)
         html = detail.content.decode()
-        self.assertIn('Oporavljeno', html)
+        self.assertIn('Rešeno', html)
         self.assertIn('Potvrđeno', html)
         self.assertIn('Potvrda:', html)
         self.assertIn('Reakcija evidentirana', html)
@@ -211,7 +210,7 @@ class TempAlertsUxTests(TestCase):
         self.assertIn('"started_at"', detail.context['chart_json'])
         self.assertIn('"recovered_at"', detail.context['chart_json'])
         self.assertIn('"unit": "\\u00b0C"', detail.context['chart_json'])
-        self.assertIn('Oporavljeno · obrađeno', html)
+        self.assertNotIn('Oporavljeno · obrađeno', html)
         # Lokalno vreme (Belgrade) u kompaktnom pregledu
         self.assertContains(
             detail,
@@ -246,7 +245,7 @@ class TempAlertsUxTests(TestCase):
         detail = self.client.get(reverse('alarm_episode_detail', args=[ep.pk]))
         self.assertEqual(detail.status_code, 200)
         self.assertContains(detail, '%RH')
-        self.assertContains(detail, 'Aktivno')
+        self.assertContains(detail, 'Aktivan alarm')
         self.assertContains(detail, 'Nije potvrđeno')
         self.assertIn('"unit": "%RH"', detail.context['chart_json'])
         self.assertNotIn('°C', detail.context['chart_json'])
@@ -272,3 +271,4 @@ class TempAlertsUxTests(TestCase):
                 self.assertIn('"unit":', page.context['chart_json'])
             else:
                 self.assertContains(page, 'Nema merenja u izabranom periodu')
+                self.assertContains(page, 'empty-state')

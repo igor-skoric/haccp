@@ -11,7 +11,6 @@ from ops.hygiene_periodic import (
     T4_CODE,
     WEEKLY_HYGIENE_CODE,
     activate_periodic_hygiene_for_organization,
-    complete_hygiene_periodic,
     ensure_periodic_hygiene_definitions,
 )
 from ops.models import HygieneCheck, OrganizationTask, TaskOccurrence
@@ -214,6 +213,8 @@ class PeriodicActivationBoundaryTests(TestCase):
         self.assertEqual(past_full.status, TaskOccurrence.Status.MISSED)
 
     def test_complete_first_full_period(self):
+        from ops.custom_tasks import complete_custom_confirm, ensure_custom_checklist
+
         activate_periodic_hygiene_for_organization(self.org, on_date=date(2026, 10, 26))
         when = datetime(2026, 10, 27, 12, 0, tzinfo=BELGRADE)
         ensure_occurrences(self.org, today=when.date(), lookback_days=0)
@@ -221,7 +222,10 @@ class PeriodicActivationBoundaryTests(TestCase):
             organization_task=self.weekly(),
             period_start=date(2026, 10, 26),
         )
-        complete_hygiene_periodic(self.org, self.staff, week, when=when)
+        items = ensure_custom_checklist(week)
+        complete_custom_confirm(
+            week, self.staff, when, checked_item_ids=[item.pk for item in items],
+        )
         week.refresh_from_db()
         self.assertEqual(week.status, TaskOccurrence.Status.DONE)
         self.assertEqual(week.done_by_id, self.staff.pk)

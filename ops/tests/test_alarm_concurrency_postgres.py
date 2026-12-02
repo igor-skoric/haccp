@@ -82,6 +82,7 @@ class AlarmConcurrencyPostgresTests(TransactionTestCase):
                 alarm_tolerance_minutes=10,
                 recovery_good_readings=2,
                 monitoring_enabled=False,
+                reason='test',
             )
         self.t0 = datetime(2026, 11, 17, 9, 0, tzinfo=BELGRADE)
 

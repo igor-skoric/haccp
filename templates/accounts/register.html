@@ -3,25 +3,101 @@
 {% block title %}Registracija · HACCP{% endblock %}
 
 {% block content %}
-<section class="section">
-  <div class="wrap narrow">
-    <h1>Novi objekat</h1>
-    <p class="section-note">Otvara se klijent i vlasnički nalog. Delatnost određuje šta će panel kasnije prikazati.</p>
-    <form method="post" class="stack-form" novalidate>
+<section class="auth auth-wide">
+  <div class="auth-card">
+    <header class="auth-intro">
+      <p class="eyebrow">Registracija</p>
+      <h1>Nova firma</h1>
+      <p class="auth-lead">Prvo se otvara firma i njen vlasnik. Vlasnik važi za sve lokacije. Zatim se upisuje prva lokacija.</p>
+    </header>
+    <form method="post" class="auth-form" novalidate>
       {% csrf_token %}
       {% if form.non_field_errors %}
-        <div class="form-errors">{{ form.non_field_errors }}</div>
+        <div class="form-errors" role="alert">{{ form.non_field_errors }}</div>
       {% endif %}
-      {% for field in form %}
-        <div class="form-row{% if field.name == 'first_name' or field.name == 'last_name' %} form-row-half{% endif %}">
-          <label for="{{ field.id_for_label }}">{{ field.label }}</label>
-          {{ field }}
-          {{ field.errors }}
+
+      <fieldset class="auth-group">
+        <legend>Firma</legend>
+        <div class="auth-field{% if form.company_name.errors %} is-invalid{% endif %}">
+          <label for="{{ form.company_name.id_for_label }}">{{ form.company_name.label }}</label>
+          {{ form.company_name }}
+          {{ form.company_name.errors }}
         </div>
-      {% endfor %}
-      <button class="button" type="submit">Otvori nalog</button>
+      </fieldset>
+
+      <fieldset class="auth-group">
+        <legend>Vlasnik</legend>
+        <div class="auth-pair">
+          <div class="auth-field{% if form.first_name.errors %} is-invalid{% endif %}">
+            <label for="{{ form.first_name.id_for_label }}">{{ form.first_name.label }}</label>
+            {{ form.first_name }}
+            {{ form.first_name.errors }}
+          </div>
+          <div class="auth-field{% if form.last_name.errors %} is-invalid{% endif %}">
+            <label for="{{ form.last_name.id_for_label }}">{{ form.last_name.label }}</label>
+            {{ form.last_name }}
+            {{ form.last_name.errors }}
+          </div>
+        </div>
+        <div class="auth-field{% if form.username.errors %} is-invalid{% endif %}">
+          <label for="{{ form.username.id_for_label }}">{{ form.username.label }}</label>
+          {{ form.username }}
+          {{ form.username.errors }}
+        </div>
+        <div class="auth-pair">
+          <div class="auth-field{% if form.email.errors %} is-invalid{% endif %}">
+            <label for="{{ form.email.id_for_label }}">{{ form.email.label }}</label>
+            {{ form.email }}
+            {{ form.email.errors }}
+          </div>
+          <div class="auth-field{% if form.phone.errors %} is-invalid{% endif %}">
+            <label for="{{ form.phone.id_for_label }}">{{ form.phone.label }}</label>
+            {{ form.phone }}
+            {{ form.phone.errors }}
+          </div>
+        </div>
+        <div class="auth-pair">
+          <div class="auth-field{% if form.password1.errors %} is-invalid{% endif %}">
+            <label for="{{ form.password1.id_for_label }}">{{ form.password1.label }}</label>
+            <div class="password-input">
+              {{ form.password1 }}
+              {% include 'partials/password_toggle.html' %}
+            </div>
+            {{ form.password1.errors }}
+          </div>
+          <div class="auth-field{% if form.password2.errors %} is-invalid{% endif %}">
+            <label for="{{ form.password2.id_for_label }}">{{ form.password2.label }}</label>
+            <div class="password-input">
+              {{ form.password2 }}
+              {% include 'partials/password_toggle.html' %}
+            </div>
+            {{ form.password2.errors }}
+          </div>
+        </div>
+      </fieldset>
+
+      <fieldset class="auth-group">
+        <legend>Prva lokacija</legend>
+        <div class="auth-field{% if form.location_name.errors %} is-invalid{% endif %}">
+          <label for="{{ form.location_name.id_for_label }}">{{ form.location_name.label }}</label>
+          {{ form.location_name }}
+          {{ form.location_name.errors }}
+        </div>
+        <div class="auth-field{% if form.address.errors %} is-invalid{% endif %}">
+          <label for="{{ form.address.id_for_label }}">{{ form.address.label }}</label>
+          {{ form.address }}
+          {{ form.address.errors }}
+        </div>
+        <div class="auth-field{% if form.industry.errors %} is-invalid{% endif %}">
+          <label for="{{ form.industry.id_for_label }}">{{ form.industry.label }}</label>
+          {{ form.industry }}
+          {{ form.industry.errors }}
+        </div>
+      </fieldset>
+
+      <button class="button auth-submit" type="submit">Otvori nalog</button>
     </form>
-    <p class="form-switch">Već imate nalog? <a href="{% url 'login' %}">Prijavite se</a></p>
+    <p class="auth-switch">Već imate nalog? <a href="{% url 'login' %}">Prijavite se</a></p>
   </div>
 </section>
 {% endblock %}

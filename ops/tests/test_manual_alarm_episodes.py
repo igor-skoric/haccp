@@ -401,9 +401,11 @@ class ManualAlarmEpisodeConcurrencyTests(TransactionTestCase):
     def test_parallel_manual_inserts_one_episode(self):
         import threading
 
+        # Isti measured_at: paralelni redosled obrade ne sme da označi
+        # jednog kao late (manual rebuild_if_late=False).
+        when = NOW
         readings = []
-        for offset in (0, 1):
-            when = NOW + timedelta(minutes=offset)
+        for _ in (0, 1):
             reading = TemperatureReading(
                 organization=self.org,
                 cold_spot=self.spot,

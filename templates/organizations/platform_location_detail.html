@@ -1,0 +1,279 @@
+{% extends 'base.html' %}
+
+{% block title %}{{ organization.name }} · {{ company.name }} · HACCP{% endblock %}
+
+{% block content %}
+<section class="section loc-detail">
+  <div class="wrap narrow-read">
+    <header class="loc-detail-hero">
+      <p class="loc-detail-kicker">{% if is_archived %}Arhivirani objekat{% else %}Detalji objekta{% endif %}</p>
+      <h1 class="loc-detail-title">{{ organization.name }}</h1>
+      <p class="loc-detail-meta">{{ organization.industry.name }}</p>
+      {% if organization.address %}
+        <p class="loc-detail-sub">{{ organization.address }}</p>
+      {% endif %}
+      {% if show_members %}
+        <p class="loc-detail-sub">{{ company.name }}</p>
+      {% endif %}
+      {% if is_archived %}
+        <p class="loc-detail-sub">
+          Arhivirano {{ organization.archived_at|date:"d.m.Y. H:i" }}
+          {% if organization.archive_reason %}· {{ organization.archive_reason }}{% endif %}
+        </p>
+      {% endif %}
+    </header>
+
+    <div class="loc-detail-actions">
+      <form method="post" class="loc-detail-primary-form">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="enter_location">
+        <button class="button loc-detail-primary" type="submit">
+          {% include 'partials/icon.html' with name='reload' css='btn-icon' %}
+          {% if is_archived %}Pregled istorije{% else %}Uđi u rad{% endif %}
+        </button>
+      </form>
+      {% if can_edit %}
+        <button class="button button-ghost loc-detail-secondary" type="button" data-open-modal="edit-location">
+          {% include 'partials/icon.html' with name='pencil' css='btn-icon' %}
+          Izmeni objekat
+        </button>
+      {% endif %}
+      {% if can_reactivate_location %}
+        <button class="button loc-detail-secondary" type="button" data-open-modal="reactivate-location">
+          {% include 'partials/icon.html' with name='reload' css='btn-icon' %}
+          Ponovo aktiviraj
+        </button>
+      {% endif %}
+    </div>
+
+    {% if edit_form %}
+      {% include 'organizations/_object_modal.html' with form=edit_form modal_id='edit-location' title='Lokacija' action='edit_location' submit_label='Sačuvaj' %}
+    {% endif %}
+
+    <section class="loc-detail-block" aria-labelledby="loc-rooms-title">
+      <div class="loc-detail-block-head">
+        <div class="loc-detail-block-copy">
+          <h2 id="loc-rooms-title">
+            Prostorije
+            <span class="loc-detail-count">{{ rooms|length }}</span>
+          </h2>
+          <p class="loc-detail-hint">Biraju se pri dodavanju merne pozicije.</p>
+        </div>
+        {% if can_rooms %}
+          <button class="button button-ghost loc-detail-add" type="button" data-open-modal="add-room">
+            {% include 'partials/icon.html' with name='plus' css='btn-icon' %}
+            Dodaj prostoriju
+          </button>
+        {% endif %}
+      </div>
+
+      <div class="loc-detail-list">
+        {% for row in room_rows %}
+          <article class="loc-detail-card">
+            <div class="loc-detail-card-main">
+              <strong class="loc-detail-card-title">{{ row.room.name }}</strong>
+              <span class="loc-detail-card-meta">
+                {% if row.room.spot_count == 1 %}
+                  1 pozicija
+                {% elif row.room.spot_count >= 2 and row.room.spot_count <= 4 %}
+                  {{ row.room.spot_count }} pozicije
+                {% else %}
+                  {{ row.room.spot_count }} pozicija
+                {% endif %}
+              </span>
+            </div>
+            {% if can_rooms %}
+              <div class="loc-detail-card-actions">
+                <button
+                  class="general-icon-btn"
+                  type="button"
+                  data-open-modal="{{ row.edit_modal_id }}"
+                  aria-label="Izmeni {{ row.room.name }}"
+                  title="Izmeni"
+                >
+                  {% include 'partials/icon.html' with name='pencil' css='btn-icon' %}
+                </button>
+                <details class="loc-detail-menu">
+                  <summary class="general-icon-btn" aria-label="Više opcija za {{ row.room.name }}">
+                    {% include 'partials/icon.html' with name='more' css='btn-icon' %}
+                  </summary>
+                  <div class="loc-detail-menu-panel" role="menu">
+                    <button
+                      class="loc-detail-menu-item is-danger"
+                      type="button"
+                      role="menuitem"
+                      data-open-modal="{{ row.delete_modal_id }}"
+                    >
+                      {% include 'partials/icon.html' with name='trash' css='btn-icon' %}
+                      Obriši prostoriju
+                    </button>
+                  </div>
+                </details>
+              </div>
+              <dialog class="modal" id="{{ row.edit_modal_id }}" aria-labelledby="{{ row.edit_modal_id }}-title"{% if row.edit_form.errors %} data-open{% endif %}>
+                <div class="modal-card">
+                  <header class="modal-head">
+                    <h2 id="{{ row.edit_modal_id }}-title">Izmeni prostoriju</h2>
+                  </header>
+                  <form method="post" class="modal-form" novalidate>
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="edit_room">
+                    <input type="hidden" name="room_id" value="{{ row.room.pk }}">
+                    <div class="modal-body stack-form">
+                      {% for field in row.edit_form %}
+                        <div class="form-row">
+                          <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                          {{ field }}
+                          {{ field.errors }}
+                        </div>
+                      {% endfor %}
+                    </div>
+                    <div class="modal-actions">
+                      <button class="button" type="submit">Sačuvaj</button>
+                      <button class="button button-ghost" type="button" data-close-modal>Otkaži</button>
+                    </div>
+                  </form>
+                </div>
+              </dialog>
+              <dialog class="modal" id="{{ row.delete_modal_id }}" aria-labelledby="{{ row.delete_modal_id }}-title">
+                <div class="modal-card">
+                  <header class="modal-head">
+                    <h2 id="{{ row.delete_modal_id }}-title">Obriši prostoriju</h2>
+                  </header>
+                  <form method="post" class="modal-form">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="delete_room">
+                    <input type="hidden" name="room_id" value="{{ row.room.pk }}">
+                    <div class="modal-body">
+                      <p class="lede">Da li si siguran? Briše se prostorija {{ row.room.name }}.</p>
+                    </div>
+                    <div class="modal-actions">
+                      <button class="button button-danger" type="submit">Obriši</button>
+                      <button class="button button-ghost" type="button" data-close-modal>Otkaži</button>
+                    </div>
+                  </form>
+                </div>
+              </dialog>
+            {% endif %}
+          </article>
+        {% empty %}
+          <div class="loc-detail-empty">
+            <span>Nema prostorija. Dodaj bar jednu pre merenja temperatura.</span>
+          </div>
+        {% endfor %}
+      </div>
+    </section>
+
+    {% if can_rooms and room_form %}
+      {% include 'organizations/_object_modal.html' with form=room_form modal_id='add-room' title='Nova prostorija' note='npr. Kuhinja, Bar, Magacin, Vitrina 1' action='add_room' submit_label='Dodaj' %}
+    {% endif %}
+
+    {% if show_members %}
+      <section class="loc-detail-block" aria-labelledby="loc-members-title">
+        <div class="loc-detail-block-head">
+          <div class="loc-detail-block-copy">
+            <h2 id="loc-members-title">
+              Korisnici
+              <span class="loc-detail-count">{{ members|length }}</span>
+            </h2>
+          </div>
+        </div>
+        <div class="loc-detail-list">
+          {% for member in members %}
+            <article class="loc-detail-card loc-detail-card-member">
+              <div class="loc-detail-card-main">
+                <strong class="loc-detail-card-title">{{ member.get_full_name|default:member.username }}</strong>
+                <span class="loc-detail-card-meta">{{ member.username }} · {{ member.get_role_display }}</span>
+              </div>
+              <form method="post" action="{% url 'view_as_start' member.pk %}">
+                {% csrf_token %}
+                <button class="btn-view-as" type="submit">
+                  {% include 'partials/icon.html' with name='eye' css='btn-icon' %}
+                  View as user
+                </button>
+              </form>
+            </article>
+          {% empty %}
+            <div class="loc-detail-empty">
+              <span>Nema korisnika</span>
+            </div>
+          {% endfor %}
+        </div>
+      </section>
+    {% endif %}
+
+    {% if can_archive_location %}
+      <details class="loc-detail-more">
+        <summary>Više opcija</summary>
+        <div class="loc-detail-more-body">
+          <p class="loc-detail-hint">Arhiviranje čuva kompletnu HACCP istoriju. Operativni rad se zaustavlja.</p>
+          <button class="button button-danger loc-detail-danger" type="button" data-open-modal="archive-location">
+            {% include 'partials/icon.html' with name='archive' css='btn-icon' %}
+            Arhiviraj objekat
+          </button>
+        </div>
+      </details>
+      <dialog class="modal" id="archive-location" aria-labelledby="archive-location-title">
+        <div class="modal-card">
+          <header class="modal-head">
+            <h2 id="archive-location-title">Arhiviraj objekat</h2>
+          </header>
+          <form method="post" class="modal-form">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="archive_location">
+            <input type="hidden" name="confirm" value="yes">
+            <div class="modal-body">
+              <p class="lede">Arhivira se {{ organization.name }}. Istorija ostaje sačuvana; redovan rad se zaustavlja.</p>
+              {% if archive_preflight and archive_preflight.blockers %}
+                <div class="loc-detail-hint" role="alert">
+                  <p><strong>Nerešeni slučajevi — arhiviranje nije moguće:</strong></p>
+                  <ul>
+                    {% for b in archive_preflight.blockers %}
+                      <li>
+                        {% if b.url %}<a href="{{ b.url }}">{{ b.label }}{% if b.count %} ({{ b.count }}){% endif %}</a>
+                        {% else %}{{ b.label }}{% if b.count %} ({{ b.count }}){% endif %}{% endif %}
+                      </li>
+                    {% endfor %}
+                  </ul>
+                </div>
+              {% endif %}
+              <label class="field">
+                <span>Razlog arhiviranja</span>
+                <textarea name="archive_reason" rows="3" required maxlength="2000"></textarea>
+              </label>
+            </div>
+            <div class="modal-actions">
+              <button class="button button-danger" type="submit"{% if archive_preflight and not archive_preflight.ok %} disabled{% endif %}>Arhiviraj</button>
+              <button class="button button-ghost" type="button" data-close-modal>Otkaži</button>
+            </div>
+          </form>
+        </div>
+      </dialog>
+    {% endif %}
+    {% if can_reactivate_location %}
+      <dialog class="modal" id="reactivate-location" aria-labelledby="reactivate-location-title">
+        <div class="modal-card">
+          <header class="modal-head">
+            <h2 id="reactivate-location-title">Ponovo aktiviraj objekat</h2>
+          </header>
+          <form method="post" class="modal-form">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="reactivate_location">
+            <div class="modal-body">
+              <p class="lede">Objekat zadržava isti ID i celu HACCP istoriju. Novi zadaci kreću od novog aktivacionog perioda.</p>
+              <label class="field">
+                <span>Napomena (opciono)</span>
+                <textarea name="reactivate_reason" rows="2" maxlength="2000"></textarea>
+              </label>
+            </div>
+            <div class="modal-actions">
+              <button class="button" type="submit">Ponovo aktiviraj</button>
+              <button class="button button-ghost" type="button" data-close-modal>Otkaži</button>
+            </div>
+          </form>
+        </div>
+      </dialog>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

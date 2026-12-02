@@ -1,0 +1,27 @@
+<dialog class="modal" id="{{ modal_id }}" aria-labelledby="{{ modal_id }}-title"{% if form.errors %} data-open{% endif %}>
+  <div class="modal-card">
+    <header class="modal-head">
+      <h2 id="{{ modal_id }}-title">{{ title }}</h2>
+      {% if note %}<p class="lede">{{ note }}</p>{% endif %}
+    </header>
+    <form method="post" class="modal-form" novalidate>
+      {% csrf_token %}
+      <input type="hidden" name="from" value="{{ from_key }}">
+      <input type="hidden" name="action" value="{{ action }}">
+      {% if line_id %}<input type="hidden" name="line_id" value="{{ line_id }}">{% endif %}
+      <div class="modal-body stack-form">
+        {% for field in form %}
+          <div class="form-row{% if field.name != 'note' %} form-row-half{% endif %}">
+            <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+            {{ field }}
+            {{ field.errors }}
+          </div>
+        {% endfor %}
+      </div>
+      <div class="modal-actions">
+        <button class="button" type="submit">{{ submit_label }}</button>
+        <button class="button button-ghost" type="button" data-close-modal>Otkaži</button>
+      </div>
+    </form>
+  </div>
+</dialog>

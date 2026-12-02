@@ -19,6 +19,10 @@ AlarmEpisode.id i Reaction.id ostaju stabilni.
 
 Offline / sensor_fault se u ovoj etapi ne generišu automatski.
 monitoring_enabled=False blokira samo offline putanju.
+
+A2e: deaktivirana ColdSpot pozicija — Observation ledger se i dalje upisuje
+(sirovi audit), ali se ne pokreće operativna obrada alarma (bez novih epizoda,
+bez rebuild-a otvorenog toka). Ručni unos već odbija neaktivnu poziciju.
 """
 
 from __future__ import annotations
@@ -31,7 +35,9 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.utils import timezone
 
-from accounts.permissions import can_operate
+from django.db.models import Q
+
+from accounts.permissions import can_configure, can_operate
 from ops.models import (
     AlarmEpisode,
     AlarmEpisodeReaction,
@@ -41,6 +47,11 @@ from ops.models import (
     TemperatureReading,
 )
 from ops.temperatures import limits_for_spot
+
+
+def _operationally_open_q():
+    """Operativno otvoreno: nije oporavljeno i nije administrativno zatvoreno."""
+    return Q(recovered_at__isnull=True, administratively_closed_at__isnull=True)
 
 
 @dataclass(frozen=True)
@@ -110,12 +121,12 @@ def _open_episode(organization, spot, parameter, episode_type, *, source=AlarmEp
     return (
         AlarmEpisode.objects.select_for_update()
         .filter(
+            _operationally_open_q(),
             organization=organization,
             cold_spot=spot,
             parameter=parameter,
             source=source,
             type=episode_type,
-            recovered_at__isnull=True,
         )
         .first()
     )
@@ -127,11 +138,11 @@ def _any_open_temp_episode(organization, spot, parameter, *, source=AlarmEpisode
     return list(
         AlarmEpisode.objects.select_for_update()
         .filter(
+            _operationally_open_q(),
             organization=organization,
             cold_spot=spot,
             parameter=parameter,
             source=source,
-            recovered_at__isnull=True,
             type__in=(
                 AlarmEpisode.Type.TEMP_HIGH,
                 AlarmEpisode.Type.TEMP_LOW,
@@ -531,15 +542,25 @@ def _rebuild_open_stream(
     source = _normalize_source(source)
     open_eps = list(
         AlarmEpisode.objects.select_for_update().filter(
+            _operationally_open_q(),
             organization=organization,
             cold_spot=spot,
             parameter=parameter,
             source=source,
-            recovered_at__isnull=True,
         ).order_by('started_at', 'pk')
     )
     recovered_eps = _recovered_episodes(organization, spot, parameter, source=source)
-    recovered_ids = {ep.pk for ep in recovered_eps}
+    # Administrativno zatvorene tretiraj kao zatvorene tokove (ne rebuild).
+    admin_closed_ids = set(
+        AlarmEpisode.objects.filter(
+            organization=organization,
+            cold_spot=spot,
+            parameter=parameter,
+            source=source,
+            administratively_closed_at__isnull=False,
+        ).values_list('pk', flat=True)
+    )
+    recovered_ids = {ep.pk for ep in recovered_eps} | admin_closed_ids
     open_ids = {ep.pk for ep in open_eps}
 
     all_obs = list(
@@ -588,7 +609,7 @@ def _rebuild_open_stream(
     for obs in category_a:
         obs.refresh_from_db()
         primary.refresh_from_db()
-        if primary.recovered_at is not None:
+        if not primary.is_open:
             _apply_one_observation(organization, spot, obs, default_min, default_max)
         else:
             _apply_observation_onto_open_episode(
@@ -649,11 +670,19 @@ def process_observations(organization, observations, *, rebuild_if_late=True, dr
         seen_obs_ids = set()
         for raw, spot, obs, created in upserted:
             obs.refresh_from_db()
-            if obs.pk in seen_obs_ids or obs.applied:
-                seen_obs_ids.add(obs.pk)
+            if obs.pk in seen_obs_ids:
                 results.append(obs.episode)
                 continue
             seen_obs_ids.add(obs.pk)
+
+            # A2e: neaktivna pozicija — zadrži ledger, bez operativnog alarma.
+            if not spot.is_active:
+                results.append(obs.episode if obs.applied else None)
+                continue
+
+            if obs.applied:
+                results.append(obs.episode)
+                continue
 
             min_c, max_c = _limits_for(
                 organization,
@@ -788,10 +817,10 @@ def process_temperature_reading(organization, reading: TemperatureReading):
 
 
 def active_alarm_episodes(organization, *, include_candidates=False):
-    """Potvrđeni aktivni alarmi (triggered, nije recovered). Kandidati po želji."""
+    """Potvrđeni aktivni alarmi (triggered, operativno otvoreni). Kandidati po želji."""
     qs = AlarmEpisode.objects.filter(
+        _operationally_open_q(),
         organization=organization,
-        recovered_at__isnull=True,
     ).exclude(type__in=(AlarmEpisode.Type.OFFLINE, AlarmEpisode.Type.SENSOR_FAULT))
     if not include_candidates:
         qs = qs.filter(triggered_at__isnull=False)
@@ -869,6 +898,7 @@ def episode_human_flags(episode: AlarmEpisode) -> dict:
         'acknowledged': episode.acknowledged_at is not None,
         'has_reaction': has_reaction,
         'technically_recovered': episode.recovered_at is not None,
+        'is_administratively_closed': episode.is_administratively_closed,
         'is_active_alarm': episode.is_active_alarm,
         'is_candidate': episode.is_candidate,
     }
@@ -879,14 +909,17 @@ def episode_card(episode: AlarmEpisode) -> dict:
     unit = parameter_unit(episode.parameter)
     show_values = episode_shows_numeric_values(episode)
     flags = episode_human_flags(episode)
-    if flags['is_active_alarm']:
+    if flags['is_administratively_closed']:
+        tech_status = 'Administrativno zatvoren'
+        level = 'info'
+    elif flags['is_active_alarm']:
         tech_status = 'Aktivan alarm'
         level = 'critical'
     elif flags['technically_recovered'] and not flags['has_reaction']:
-        tech_status = 'Oporavljeno — čeka obradu'
+        tech_status = 'Potrebna reakcija'
         level = 'warn'
     elif flags['technically_recovered']:
-        tech_status = 'Oporavljeno · obrađeno'
+        tech_status = 'Rešeno'
         level = 'info'
     else:
         tech_status = 'Kandidat'
@@ -896,6 +929,7 @@ def episode_card(episode: AlarmEpisode) -> dict:
     if show_values and episode.last_value_c is not None:
         value = episode.last_value_c
 
+    ended_at = episode.administratively_closed_at or episode.recovered_at
     source = getattr(episode, 'source', None) or AlarmEpisode.Source.SENSOR
     return {
         'id': episode.pk,
@@ -912,6 +946,8 @@ def episode_card(episode: AlarmEpisode) -> dict:
         'started_at': episode.started_at,
         'triggered_at': episode.triggered_at,
         'recovered_at': episode.recovered_at,
+        'administratively_closed_at': episode.administratively_closed_at,
+        'is_administratively_closed': flags['is_administratively_closed'],
         'last_value': value,
         'unit': unit if show_values else '',
         'show_values': show_values,
@@ -920,7 +956,7 @@ def episode_card(episode: AlarmEpisode) -> dict:
         'acknowledged': flags['acknowledged'],
         'has_reaction': flags['has_reaction'],
         'violating_reading_count': episode.violating_reading_count,
-        'duration': format_duration(episode.started_at, episode.recovered_at),
+        'duration': format_duration(episode.started_at, ended_at),
     }
 
 
@@ -944,6 +980,10 @@ def episode_detail(episode: AlarmEpisode) -> dict:
         'last_reading_at': episode.last_reading_at,
         'acknowledged_by': episode.acknowledged_by,
         'acknowledged_at': episode.acknowledged_at,
+        'administratively_closed_by': episode.administratively_closed_by,
+        'administrative_closure_reason': episode.administrative_closure_reason,
+        'administrative_food_disposition': episode.administrative_food_disposition,
+        'administrative_actions_taken': episode.administrative_actions_taken,
         'reactions': reactions,
         'limits_label': (
             f'{episode.snapshot_min_c}–{episode.snapshot_max_c} {unit}'.strip()
@@ -955,9 +995,9 @@ def episode_detail(episode: AlarmEpisode) -> dict:
 def alarm_episode_board(organization, *, history_limit=30):
     """
     Disjunktni skupovi za UI (bez dvostrukog brojanja), samo triggered epizode:
-    - active: nije oporavljeno
-    - needs_handling: oporavljeno, nema reakcije
-    - history: oporavljeno, ima reakciju
+    - active: operativno otvoreno
+    - needs_handling: temperaturno oporavljeno, nema reakcije
+    - history: oporavljeno+reakcija ILI administrativno zatvoreno
     Kandidati (triggered_at null) se ne prikazuju.
     """
     if organization is None:
@@ -976,15 +1016,24 @@ def alarm_episode_board(organization, *, history_limit=30):
 
     # Etapa 2: triggered epizode oba izvora (manual + sensor) u istom boardu.
     base = _triggered_qs(organization)
-    active_qs = base.filter(recovered_at__isnull=True).order_by('started_at', 'pk')
+    active_qs = base.filter(_operationally_open_q()).order_by('started_at', 'pk')
     needs_qs = base.filter(
         recovered_at__isnull=False,
+        administratively_closed_at__isnull=True,
         reacted_at__isnull=True,
     ).order_by('-recovered_at', '-pk')
-    history_qs = base.filter(
-        recovered_at__isnull=False,
-        reacted_at__isnull=False,
-    ).order_by('-recovered_at', '-pk')
+    from django.db.models.functions import Coalesce
+
+    history_qs = (
+        base.filter(
+            Q(administratively_closed_at__isnull=False)
+            | Q(recovered_at__isnull=False, reacted_at__isnull=False)
+        )
+        .annotate(
+            _closed_sort=Coalesce('administratively_closed_at', 'recovered_at'),
+        )
+        .order_by('-_closed_sort', '-pk')
+    )
 
     active = [episode_card(ep) for ep in active_qs]
     needs_handling = [episode_card(ep) for ep in needs_qs]
@@ -1041,6 +1090,10 @@ def record_alarm_reaction(organization, user, episode: AlarmEpisode, note: str, 
         locked = AlarmEpisode.objects.select_for_update().get(pk=episode.pk)
         if locked.organization_id != organization.pk:
             raise ValidationError('Epizoda ne pripada objektu.')
+        if locked.is_administratively_closed:
+            raise ValidationError(
+                'Administrativno zatvorena epizoda ne prima nove reakcije.'
+            )
         reaction = AlarmEpisodeReaction.objects.create(
             episode=locked,
             note=text,
@@ -1058,14 +1111,149 @@ def record_alarm_reaction(organization, user, episode: AlarmEpisode, note: str, 
         return reaction
 
 
+def _validate_admin_closure_fields(*, reason, food_disposition, actions_taken):
+    errors = {}
+    reason = (reason or '').strip()
+    food = (food_disposition or '').strip()
+    actions = (actions_taken or '').strip()
+    if not reason:
+        errors['reason'] = 'Upiši razlog administrativnog zatvaranja.'
+    if not food:
+        errors['food_disposition'] = (
+            'Upiši postupanje sa hranom (ili obrazloženje ako hrane nije bilo).'
+        )
+    if not actions:
+        errors['actions_taken'] = 'Upiši preduzete aktivnosti.'
+    if errors:
+        raise ValidationError(errors)
+    return reason, food, actions
+
+
+def _apply_administrative_closure(locked: AlarmEpisode, user, *, reason, food, actions, when):
+    if locked.is_administratively_closed:
+        return locked
+    if locked.recovered_at is not None:
+        raise ValidationError(
+            'Temperaturno oporavljena epizoda se ne zatvara administrativno.'
+        )
+    if locked.triggered_at is None:
+        raise ValidationError('Kandidat (ispod tolerancije) nije potvrđen alarm.')
+    locked.administratively_closed_at = when
+    locked.administratively_closed_by = user
+    locked.administrative_closure_reason = reason
+    locked.administrative_food_disposition = food
+    locked.administrative_actions_taken = actions
+    locked.full_clean()
+    locked.save(update_fields=[
+        'administratively_closed_at',
+        'administratively_closed_by',
+        'administrative_closure_reason',
+        'administrative_food_disposition',
+        'administrative_actions_taken',
+        'updated_at',
+    ])
+    return locked
+
+
+def administratively_close_alarm_episode(
+    organization,
+    user,
+    episode: AlarmEpisode,
+    *,
+    reason,
+    food_disposition,
+    actions_taken,
+    when=None,
+    deactivate_spot=False,
+    deactivate_reason='',
+):
+    """A2f: zatvori alarm bez temperaturne normalizacije.
+
+    Ne postavlja recovered_at i ne kreira fiktivno merenje.
+    Ne zatvara OB-01 i ne izvršava t1.
+    deactivate_spot=True: atomarno zatvara SVE otvorene epizode na poziciji
+    (isti razlozi) pa deaktivira poziciju — sprečava nastavak rada na neispravnoj opremi.
+    """
+    if organization is None or not can_configure(user, organization):
+        raise PermissionDenied(
+            'Administrativno zatvaranje zahteva ovlašćenje za podešavanje objekta.'
+        )
+    from organizations.archiving import assert_organization_operational
+    assert_organization_operational(organization, now=when)
+    if episode.organization_id != organization.pk:
+        raise ValidationError('Epizoda ne pripada objektu.')
+
+    reason, food, actions = _validate_admin_closure_fields(
+        reason=reason,
+        food_disposition=food_disposition,
+        actions_taken=actions_taken,
+    )
+    moment = when or timezone.now()
+    deact_reason = (deactivate_reason or '').strip() or reason
+
+    with transaction.atomic():
+        # Isti redosled kao process_observations: ColdSpot pa epizoda.
+        # Bez of=('self') + select_related Django zaključava i spot preko JOIN-a
+        # (epizoda→spot), što sa observe (spot→epizoda) pravi deadlock.
+        cold_spot_id = (
+            AlarmEpisode.objects.filter(pk=episode.pk)
+            .values_list('cold_spot_id', flat=True)
+            .get()
+        )
+        spot = _lock_spot(ColdSpot(pk=cold_spot_id))
+        ep_qs = AlarmEpisode.objects.filter(pk=episode.pk)
+        from django.db import connection
+        if connection.features.has_select_for_update:
+            if connection.features.has_select_for_update_of:
+                ep_qs = ep_qs.select_for_update(of=('self',))
+            else:
+                ep_qs = ep_qs.select_for_update()
+        locked = ep_qs.get()
+        if locked.organization_id != organization.pk:
+            raise ValidationError('Epizoda ne pripada objektu.')
+
+        primary = _apply_administrative_closure(
+            locked, user, reason=reason, food=food, actions=actions, when=moment,
+        )
+
+        if deactivate_spot:
+            sib_qs = AlarmEpisode.objects.filter(
+                _operationally_open_q(),
+                organization=organization,
+                cold_spot=spot,
+                triggered_at__isnull=False,
+            ).exclude(pk=locked.pk).order_by('started_at', 'pk')
+            if connection.features.has_select_for_update:
+                if connection.features.has_select_for_update_of:
+                    sib_qs = sib_qs.select_for_update(of=('self',))
+                else:
+                    sib_qs = sib_qs.select_for_update()
+            siblings = list(sib_qs)
+            for sibling in siblings:
+                _apply_administrative_closure(
+                    sibling, user, reason=reason, food=food, actions=actions, when=moment,
+                )
+            from ops.temperatures import set_cold_spot_active
+            set_cold_spot_active(
+                organization,
+                user,
+                spot,
+                is_active=False,
+                when=moment,
+                reason=deact_reason,
+            )
+
+        return primary
+
+
 def ensure_no_offline_without_iot(organization, spot: ColdSpot):
     """Zaštita: bez IoT izvora i uz monitoring_enabled=False ne sme biti offline epizoda."""
     if not spot.monitoring_enabled:
         exists = AlarmEpisode.objects.filter(
+            _operationally_open_q(),
             organization=organization,
             cold_spot=spot,
             type=AlarmEpisode.Type.OFFLINE,
-            recovered_at__isnull=True,
         ).exists()
         if exists:
             raise ValidationError('Offline alarm nije dozvoljen dok monitoring nije povezan.')

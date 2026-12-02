@@ -12,17 +12,34 @@
         <span class="stat-k">Svakodnevne</span>
         <strong>{{ check.required_done_count }}/{{ check.required_total_count }}</strong>
       </div>
-      <div class="stat {% if check.status != 'done' %}stat-bad{% endif %}">
+      <div class="stat {% if is_missed or check.status != 'done' and not period_active %}stat-bad{% elif check.status != 'done' %}stat-bad{% endif %}">
         <span class="stat-k">Status</span>
-        <strong class="stat-text">{% if check.status == 'done' %}Gotovo{% else %}U toku{% endif %}</strong>
+        <strong class="stat-text">
+          {% if is_missed %}Propušteno
+          {% elif check.status == 'done' %}Gotovo
+          {% elif not period_active %}Van perioda
+          {% else %}U toku{% endif %}
+        </strong>
       </div>
     </div>
     <p class="lede hygiene-progress-label">
       {{ check.required_done_count }} od {{ check.required_total_count }} svakodnevnih kontrola
     </p>
 
+    {% if is_missed %}
+      <p class="lede">
+        Obaveza je propuštena (MISSED) i ostaje propuštena.
+        {% if missed_url %}
+          <a href="{{ missed_url }}">Dokumentuj razlog</a>
+        {% endif %}
+      </p>
+    {% elif not period_active and check.status != 'done' %}
+      <p class="lede">Period kontrole je istekao — zapis je samo za pregled.</p>
+    {% endif %}
+
     {% if check.completed_by %}
       <p class="lede">
+        {% if check.status != 'done' %}Poslednji završetak:{% endif %}
         {{ check.completed_by.get_full_name|default:check.completed_by.username }}
         {% if check.completed_at %} · {{ check.completed_at|date:"d.m.Y H:i" }}{% endif %}
       </p>
@@ -98,11 +115,13 @@
       </label>
 
       <div class="hygiene-actions">
-        {% if readonly %}
+        {% if can_reopen %}
           <button class="button" type="submit" name="action" value="reopen">Ponovo otvori</button>
-        {% else %}
+        {% elif not readonly %}
           <button class="button button-ghost" type="submit" name="action" value="save">Sačuvaj</button>
-          <button class="button" type="submit" name="action" value="complete">Završi proveru</button>
+          {% if can_complete %}
+            <button class="button" type="submit" name="action" value="complete">Završi proveru</button>
+          {% endif %}
         {% endif %}
         <a class="button button-ghost" href="{{ history_url }}">Istorija</a>
       </div>

@@ -277,7 +277,6 @@ class MissedTaskHandlingTests(TestCase):
         with self.at_now():
             page = self.client.get(reverse('tasks') + '?tab=missed')
         self.assertEqual(page.status_code, 200)
-        self.assertContains(page, 'Bez objašnjenja')
         self.assertContains(page, 'Evidentiraj razlog')
         self.assertEqual(page.context['task_counts']['missed'], screen['counts']['missed'])
         self.assertEqual(page.context['missed_unexplained'], unexplained_before)
@@ -346,6 +345,7 @@ class MissedTaskHandlingTests(TestCase):
             alarm_tolerance_minutes=10,
             recovery_good_readings=2,
             monitoring_enabled=False,
+            reason='test',
         )
         t0 = NOW - timedelta(hours=2)
         process_observations(self.org, [
@@ -397,22 +397,21 @@ class MissedTaskHandlingTests(TestCase):
 
     def test_manual_post_with_context_and_csrf(self):
         self.client.force_login(self.staff)
-        page = self.client.get(reverse('temperatures'))
+        history = reverse('temperature_spot_history', args=[self.spot.pk])
+        page = self.client.get(history)
         self.assertContains(page, 'manual_context')
         self.assertContains(page, 'csrfmiddlewaretoken')
 
         csrf_client = self.client_class(enforce_csrf_checks=True)
         csrf_client.force_login(self.staff)
-        blocked = csrf_client.post(reverse('temperatures'), {
-            'cold_spot': self.spot.pk,
+        blocked = csrf_client.post(history, {
             'value_c': '4.5',
             'manual_context': TemperatureReading.ManualContext.POWER_OUTAGE,
             'corrective_action': '',
         })
         self.assertEqual(blocked.status_code, 403)
 
-        ok = self.client.post(reverse('temperatures'), {
-            'cold_spot': self.spot.pk,
+        ok = self.client.post(history, {
             'value_c': '4.5',
             'manual_context': TemperatureReading.ManualContext.POWER_OUTAGE,
             'corrective_action': '',

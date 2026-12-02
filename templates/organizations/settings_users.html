@@ -1,0 +1,133 @@
+{% extends 'base.html' %}
+
+{% block title %}Korisnici i pristup · Podešavanja · HACCP{% endblock %}
+
+{% block content %}
+<section class="section users-admin">
+  <div class="wrap narrow-read">
+    <div class="page-header client-head">
+      <div>
+        <p class="loc-detail-kicker">Podešavanja</p>
+        <h1>Korisnici i pristup</h1>
+        <p class="lede">Dodajte članove tima i upravljajte njihovim pristupom lokacijama.</p>
+      </div>
+      {% if member_rows %}
+        <div class="client-actions">
+          <button class="button" type="button" data-open-modal="add-member">
+            {% include 'partials/icon.html' with name='plus' css='btn-icon' %}
+            Dodaj korisnika
+          </button>
+        </div>
+      {% endif %}
+    </div>
+
+    {% if member_rows %}
+      <div class="block-head">
+        <h2>
+          Članovi
+          <span class="loc-detail-count">{{ member_rows|length }}</span>
+        </h2>
+      </div>
+
+      <div class="loc-detail-list users-member-list">
+        {% for row in member_rows %}
+          <article class="loc-detail-card loc-detail-card-member">
+            <div class="users-card-main">
+              <span class="account-avatar account-avatar-sm" aria-hidden="true">{{ row.initials }}</span>
+              <div class="loc-detail-card-main">
+                <strong class="loc-detail-card-title">{{ row.display_name }}</strong>
+                <span class="loc-detail-card-meta">
+                  {{ row.role_label }} · {{ row.scope_label }}
+                </span>
+              </div>
+            </div>
+            <div class="loc-detail-card-actions">
+              <button
+                class="general-icon-btn"
+                type="button"
+                data-open-modal="{{ row.edit_modal_id }}"
+                aria-label="Izmeni {{ row.display_name }}"
+                title="Izmeni"
+              >
+                {% include 'partials/icon.html' with name='pencil' css='btn-icon' %}
+              </button>
+              <button
+                class="general-icon-btn is-danger"
+                type="button"
+                data-open-modal="{{ row.remove_modal_id }}"
+                aria-label="Ukloni {{ row.display_name }}"
+                title="Ukloni"
+              >
+                {% include 'partials/icon.html' with name='trash' css='btn-icon' %}
+              </button>
+            </div>
+
+            <dialog class="modal" id="{{ row.edit_modal_id }}" aria-labelledby="{{ row.edit_modal_id }}-title"{% if row.edit_form.errors %} data-open{% endif %}>
+              <div class="modal-card">
+                <header class="modal-head">
+                  <h2 id="{{ row.edit_modal_id }}-title">Izmeni korisnika</h2>
+                  <p class="lede">{{ row.user.username }}</p>
+                </header>
+                <form method="post" class="modal-form" novalidate>
+                  {% csrf_token %}
+                  <input type="hidden" name="action" value="edit_member">
+                  <input type="hidden" name="user_id" value="{{ row.user.pk }}">
+                  <div class="modal-body stack-form">
+                    {% include 'organizations/_member_form_fields.html' with form=row.edit_form %}
+                  </div>
+                  <div class="modal-actions">
+                    <button class="button" type="submit">Sačuvaj</button>
+                    <button class="button button-ghost" type="button" data-close-modal>Otkaži</button>
+                  </div>
+                </form>
+              </div>
+            </dialog>
+
+            <dialog class="modal" id="{{ row.remove_modal_id }}" aria-labelledby="{{ row.remove_modal_id }}-title">
+              <div class="modal-card">
+                <header class="modal-head">
+                  <h2 id="{{ row.remove_modal_id }}-title">Ukloni korisnika</h2>
+                </header>
+                <form method="post" class="modal-form">
+                  {% csrf_token %}
+                  <input type="hidden" name="action" value="remove_member">
+                  <input type="hidden" name="user_id" value="{{ row.user.pk }}">
+                  <div class="modal-body">
+                    <p class="lede">Da li si siguran? {{ row.display_name }} gubi pristup firmi {{ company.name }}.</p>
+                  </div>
+                  <div class="modal-actions">
+                    <button class="button button-danger" type="submit">Ukloni</button>
+                    <button class="button button-ghost" type="button" data-close-modal>Otkaži</button>
+                  </div>
+                </form>
+              </div>
+            </dialog>
+          </article>
+        {% endfor %}
+      </div>
+    {% else %}
+      {% include 'partials/_empty_state.html' with icon='users' title='Još nema dodatih članova tima' description='Dodajte zaposlene kako biste im omogućili pristup zadacima, evidencijama i lokacijama.' cta_modal='add-member' cta_label='Dodaj korisnika' class='users-empty' %}
+    {% endif %}
+
+    <dialog class="modal" id="add-member" aria-labelledby="add-member-title"{% if add_form.errors %} data-open{% endif %}>
+      <div class="modal-card">
+        <header class="modal-head">
+          <h2 id="add-member-title">Novi korisnik</h2>
+          <p class="lede">Korisnik pripada samo ovoj firmi. Uloga i lokacije određuju šta sme da radi.</p>
+        </header>
+        <form method="post" class="modal-form" novalidate>
+          {% csrf_token %}
+          <input type="hidden" name="action" value="add_member">
+          <div class="modal-body stack-form">
+            {% include 'organizations/_member_form_fields.html' with form=add_form %}
+          </div>
+          <div class="modal-actions">
+            <button class="button" type="submit">Dodaj</button>
+            <button class="button button-ghost" type="button" data-close-modal>Otkaži</button>
+          </div>
+        </form>
+      </div>
+    </dialog>
+  </div>
+</section>
+{% endblock %}

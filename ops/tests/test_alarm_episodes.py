@@ -80,6 +80,7 @@ class AlarmEpisodeTests(TestCase):
             alarm_tolerance_minutes=10,
             recovery_good_readings=2,
             monitoring_enabled=False,
+            reason='test',
         )
         update_cold_spot_config(
             self.org_a,
@@ -88,6 +89,7 @@ class AlarmEpisodeTests(TestCase):
             alarm_tolerance_minutes=10,
             recovery_good_readings=2,
             monitoring_enabled=False,
+            reason='test',
         )
         self.t0 = datetime(2026, 11, 16, 10, 0, tzinfo=BELGRADE)
 

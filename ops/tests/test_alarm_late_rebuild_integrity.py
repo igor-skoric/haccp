@@ -76,6 +76,7 @@ class _AlarmLateFixtures:
             alarm_tolerance_minutes=10,
             recovery_good_readings=2,
             monitoring_enabled=False,
+            reason='test',
         )
         return org, owner, staff, spot
 
@@ -381,6 +382,7 @@ class AlarmLateCategoryAndIdempotencyTests(TestCase, _AlarmLateFixtures):
             alarm_tolerance_minutes=10,
             recovery_good_readings=2,
             monitoring_enabled=False,
+            reason='test',
         )
 
     def setUp(self):

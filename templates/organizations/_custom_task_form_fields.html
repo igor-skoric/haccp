@@ -1,0 +1,53 @@
+{% if form.non_field_errors %}
+  <div class="warn-note">{{ form.non_field_errors }}</div>
+{% endif %}
+<div class="form-row">
+  <label for="{{ form.title.id_for_label }}">{{ form.title.label }}</label>
+  {{ form.title }}
+  {{ form.title.errors }}
+</div>
+<div class="form-row">
+  <label class="check-line" for="{{ form.enabled.id_for_label }}">
+    {{ form.enabled }}
+    <span>{{ form.enabled.label }}</span>
+  </label>
+  {{ form.enabled.errors }}
+</div>
+<div class="form-row">
+  <label for="{{ form.cadence.id_for_label }}">{{ form.cadence.label }}</label>
+  {{ form.cadence }}
+  {{ form.cadence.errors }}
+</div>
+<div class="form-row form-row-half">
+  <label for="{{ form.weekday.id_for_label }}">{{ form.weekday.label }}</label>
+  {{ form.weekday }}
+  {{ form.weekday.errors }}
+</div>
+<div class="form-row form-row-half">
+  <label for="{{ form.monthday.id_for_label }}">{{ form.monthday.label }}</label>
+  {{ form.monthday }}
+  {{ form.monthday.errors }}
+</div>
+<div class="form-row form-row-half">
+  <label for="{{ form.appear_time.id_for_label }}">{{ form.appear_time.label }}</label>
+  {{ form.appear_time }}
+  {% if form.appear_time.help_text %}<span class="muted-inline">{{ form.appear_time.help_text }}</span>{% endif %}
+  {{ form.appear_time.errors }}
+</div>
+<div class="form-row form-row-half">
+  <label for="{{ form.due_time.id_for_label }}">{{ form.due_time.label }}</label>
+  {{ form.due_time }}
+  {% if form.due_time.help_text %}<span class="muted-inline">{{ form.due_time.help_text }}</span>{% endif %}
+  {{ form.due_time.errors }}
+</div>
+<div class="form-row">
+  <label for="{{ form.note_policy.id_for_label }}">{{ form.note_policy.label }}</label>
+  {{ form.note_policy }}
+  {{ form.note_policy.errors }}
+</div>
+<div class="form-row">
+  <label for="{{ form.checklist.id_for_label }}">{{ form.checklist.label }}</label>
+  {{ form.checklist }}
+  {% if form.checklist.help_text %}<span class="muted-inline">{{ form.checklist.help_text }}</span>{% endif %}
+  {{ form.checklist.errors }}
+</div>

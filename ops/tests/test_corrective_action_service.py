@@ -115,7 +115,12 @@ class _Ob01ServiceFixtures:
             quantity='10 kg',
             visual_check=GoodsReceiptLine.Check.NOT_OK,
             product_safety=GoodsReceiptLine.Check.OK,
+            note='oštećena ambalaža',
         )
+        receipt.status = GoodsReceipt.Status.DONE
+        receipt.completed_by = self.staff
+        receipt.completed_at = self.t0
+        receipt.save()
         return receipt
 
     def _open_ready(self, draft, **overrides):
@@ -143,7 +148,9 @@ class CorrectiveActionServiceTests(TestCase, _Ob01ServiceFixtures):
         CorrectiveActionEvent.objects.filter(
             corrective_action__organization__in=(self.org, self.org_b),
         ).delete()
-        CorrectiveAction.objects.filter(organization__in=(self.org, self.org_b)).delete()
+        CorrectiveAction.objects.filter(
+            organization__in=(self.org, self.org_b),
+        ).unsafe_hard_delete()
         AlarmEpisode.objects.filter(organization__in=(self.org, self.org_b)).delete()
 
     def test_full_happy_path_flow(self):
@@ -508,7 +515,7 @@ class CorrectiveActionFailedVerifyFixTests(TestCase, _Ob01ServiceFixtures):
         CorrectiveActionEvent.objects.filter(
             corrective_action__organization=self.org,
         ).delete()
-        CorrectiveAction.objects.filter(organization=self.org).delete()
+        CorrectiveAction.objects.filter(organization=self.org).unsafe_hard_delete()
 
     def test_owner_cannot_self_verify_own_execution(self):
         draft = create_draft_manual(

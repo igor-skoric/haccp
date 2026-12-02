@@ -101,7 +101,7 @@ class TaskScreenTests(TestCase):
         self.assertContains(home, 'Sledeća obaveza')
         self.assertIsNotNone(home.context['next_task'])
         self.assertGreater(home.context['duties_count'], 1)
-        self.assertContains(tasks, 'Pregled temperatura vitrina')
+        self.assertContains(tasks, 'Dnevna kontrola temperatura')
         self.assertContains(tasks, 'Higijena radnog prostora')
         self.assertContains(tasks, 'Mesečna kontrola')
         self.assertNotContains(tasks, 'Nedeljno čišćenje vitrina')
@@ -199,6 +199,18 @@ class TaskScreenTests(TestCase):
         with self.at_screen_time():
             self.client.get(reverse('today'))
         occurrence = self.open_task('t2')
+        # H2: align više ne promovise MISSED→DONE; istorijski DONE se postavlja eksplicitno.
+        past = TaskOccurrence.objects.get(
+            organization=self.org,
+            organization_task=occurrence.organization_task,
+            period_start=past_day,
+        )
+        past.status = TaskOccurrence.Status.DONE
+        past.done_by = self.staff
+        past.done_at = past_at
+        past.hygiene_check = past_check
+        past.save(update_fields=['status', 'done_by', 'done_at', 'hygiene_check'])
+
         check = HygieneCheck.objects.create(
             organization=self.org,
             work_date=NOW.date(),
@@ -224,11 +236,7 @@ class TaskScreenTests(TestCase):
         self.assertEqual(occurrence.status, TaskOccurrence.Status.OPEN)
         self.assertIsNone(occurrence.done_at)
 
-        past = TaskOccurrence.objects.get(
-            organization=self.org,
-            organization_task=occurrence.organization_task,
-            period_start=past_day,
-        )
+        past.refresh_from_db()
         self.assertEqual(past.status, TaskOccurrence.Status.DONE)
         self.assertEqual(past.done_at, past_at)
         with self.at_screen_time():
@@ -238,6 +246,7 @@ class TaskScreenTests(TestCase):
         self.assertEqual(past.status, TaskOccurrence.Status.DONE)
         self.assertEqual(past.done_at, past_at)
         self.assertEqual(past.done_by, self.staff)
+        self.assertEqual(past_check.status, HygieneCheck.Status.DONE)
         self.assertEqual(past_check.note, 'stari dan')
 
     def test_other_organization_cannot_confirm(self):
@@ -329,11 +338,12 @@ class TaskScreenTests(TestCase):
             tasks = self.client.get(reverse('tasks'))
         self.assertNotContains(home, 'Novi prijem')
         self.assertNotContains(home, 'Prijem sirovina')
-        self.assertContains(tasks, 'Novi prijem')
         self.assertContains(tasks, 'Prijem sirovina')
-        self.assertContains(tasks, reverse('receiving_create'))
+        self.assertContains(tasks, 'tasks-receiving-btn')
+        self.assertContains(tasks, reverse('receiving_list'))
+        self.assertNotContains(tasks, reverse('receiving_create'))
         self.assertNotContains(tasks, 'Unos još nije dostupan')
-        self.assertContains(tasks, 'Istorija prijema')
+        self.assertNotContains(tasks, 'receiving-panel')
 
     def test_legacy_weekly_duplicates_do_not_become_two_open_tasks(self):
         org_task = OrganizationTask.objects.get(organization=self.org, definition__code='t4')

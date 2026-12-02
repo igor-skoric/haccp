@@ -190,6 +190,10 @@
         },
       ];
     } else {
+      var numericPoints = (payload.values || []).filter(function (v) {
+        return v != null && !Number.isNaN(v);
+      }).length;
+      var singlePoint = numericPoints === 1;
       datasets = [
         {
           label: payload.parameter_label + " (" + payload.unit + ")",
@@ -197,8 +201,8 @@
           borderColor: "#0f5363",
           backgroundColor: "rgba(15, 83, 99, 0.08)",
           borderWidth: 2,
-          pointRadius: narrow ? 2 : 3,
-          pointHoverRadius: 4,
+          pointRadius: singlePoint ? (narrow ? 5 : 6) : (narrow ? 2 : 3),
+          pointHoverRadius: singlePoint ? 7 : 4,
           spanGaps: false,
           tension: 0.15,
         },

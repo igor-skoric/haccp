@@ -2,10 +2,12 @@
 
 from datetime import datetime, timedelta
 from decimal import Decimal
+from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 
 from accounts.models import User
 from ops.alarm_episodes import (
@@ -87,6 +89,21 @@ class ManualEpisodeUiTests(TestCase):
         )
         self.client.force_login(self.staff)
 
+    def freeze(self, moment=NOW):
+        """Uskladi timezone.now / localdate / task_clock_date sa fiksnim NOW."""
+
+        def _now():
+            return moment
+
+        def _localdate():
+            return timezone.localtime(moment, BELGRADE).date()
+
+        return patch.multiple(
+            'django.utils.timezone',
+            now=_now,
+            localdate=_localdate,
+        )
+
     def _manual(self, spot, value, when):
         return record_temperature(self.org, self.staff, spot, value, when=when)
 
@@ -145,14 +162,20 @@ class ManualEpisodeUiTests(TestCase):
         ep = AlarmEpisode.objects.get(organization=self.org, source=AlarmEpisode.Source.MANUAL)
         needs = self.client.get(reverse('alerts') + '?tab=needs')
         self.assertEqual(needs.context['episode_counts']['needs_handling'], 1)
-        self.assertContains(needs, 'Oporavljeno — čeka obradu')
-        self.assertNotContains(needs, 'Problem rešen')
+        self.assertContains(needs, 'Potrebna reakcija')
+        self.assertEqual(
+            {item['tech_status'] for item in needs.context['alert_items']},
+            {'Potrebna reakcija'},
+        )
 
         record_alarm_reaction(self.org, self.staff, ep, 'Sve uređeno')
         history = self.client.get(reverse('alerts') + '?tab=history')
         self.assertEqual(history.context['episode_counts']['needs_handling'], 0)
         self.assertEqual(history.context['episode_counts']['history'], 1)
-        self.assertContains(history, 'Oporavljeno · obrađeno')
+        self.assertEqual(
+            {item['tech_status'] for item in history.context['alert_items']},
+            {'Rešeno'},
+        )
 
     def test_new_deviation_after_recovery(self):
         self._manual(self.spot_a, '9.0', NOW)
@@ -191,25 +214,27 @@ class ManualEpisodeUiTests(TestCase):
         self.assertEqual(kinds, {AlarmEpisode.Source.SENSOR, AlarmEpisode.Source.MANUAL})
 
     def test_legacy_toro_without_episode(self):
-        legacy = self._legacy_oor(self.spot_a, '9.0', NOW)
-        self.assertFalse(
-            AlarmObservation.objects.filter(temperature_reading=legacy).exists()
-        )
-        page = self.client.get(reverse('alerts') + '?tab=active')
-        self.assertEqual(page.context['episode_counts']['active'], 1)
-        item = page.context['alert_items'][0]
-        self.assertEqual(item['kind'], 'legacy')
-        self.assertEqual(item['reading_id'], legacy.pk)
-        self.assertContains(page, 'Legacy')
-        self.assertContains(page, 'Sačuvaj reakciju')
+        with self.freeze():
+            legacy = self._legacy_oor(self.spot_a, '9.0', NOW)
+            self.assertFalse(
+                AlarmObservation.objects.filter(temperature_reading=legacy).exists()
+            )
+            page = self.client.get(reverse('alerts') + '?tab=active')
+            self.assertEqual(page.context['episode_counts']['active'], 1)
+            item = page.context['alert_items'][0]
+            self.assertEqual(item['kind'], 'legacy')
+            self.assertEqual(item['reading_id'], legacy.pk)
+            self.assertContains(page, 'Legacy')
+            self.assertContains(page, 'Sačuvaj reakciju')
 
     def test_no_double_count_new_and_legacy(self):
-        self._manual(self.spot_a, '9.0', NOW)
-        self._legacy_oor(self.spot_b, '1.0', NOW)
-        page = self.client.get(reverse('alerts') + '?tab=active')
-        self.assertEqual(page.context['episode_counts']['active'], 2)
-        kinds = {item['kind'] for item in page.context['alert_items']}
-        self.assertEqual(kinds, {'episode', 'legacy'})
+        with self.freeze():
+            self._manual(self.spot_a, '9.0', NOW)
+            self._legacy_oor(self.spot_b, '1.0', NOW)
+            page = self.client.get(reverse('alerts') + '?tab=active')
+            self.assertEqual(page.context['episode_counts']['active'], 2)
+            kinds = {item['kind'] for item in page.context['alert_items']}
+            self.assertEqual(kinds, {'episode', 'legacy'})
 
     def test_episode_detail_and_chart_for_manual(self):
         self._manual(self.spot_a, '9.0', NOW)

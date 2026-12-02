@@ -73,6 +73,7 @@ class AlarmEpisodeScenarioTests(TestCase):
                 alarm_tolerance_minutes=10,
                 recovery_good_readings=2,
                 monitoring_enabled=False,
+                reason='test',
             )
         self.t0 = datetime(2026, 11, 16, 10, 0, tzinfo=BELGRADE)
 
@@ -295,11 +296,13 @@ class AlarmEpisodeScenarioTests(TestCase):
             self.org, self.owner, self.spot1,
             temp_min_c=Decimal('-18.0'), temp_max_c=Decimal('-15.0'),
             alarm_tolerance_minutes=10, recovery_good_readings=2,
+            reason='test',
         )
         update_cold_spot_config(
             self.org, self.owner, self.spot2,
             temp_min_c=Decimal('2.0'), temp_max_c=Decimal('8.0'),
             alarm_tolerance_minutes=10, recovery_good_readings=2,
+            reason='test',
         )
         # -16 je u granicama zamrzivača; 12 je van za vitrinu
         process_observations(self.org, [

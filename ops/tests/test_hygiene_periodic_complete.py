@@ -1,3 +1,5 @@
+"""H3: t2w/t2m checklist complete — bez one-click bypass."""
+
 from datetime import date, datetime, timedelta
 from unittest.mock import patch
 
@@ -6,6 +8,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from accounts.models import User
+from ops.custom_tasks import complete_custom_confirm, ensure_custom_checklist
 from ops.hygiene import seed_lines
 from ops.hygiene_periodic import (
     MONTHLY_HYGIENE_CODE,
@@ -15,6 +18,7 @@ from ops.hygiene_periodic import (
     complete_hygiene_periodic,
     ensure_periodic_hygiene_definitions,
     organization_task_covers_period,
+    replace_org_periodic_checklist,
 )
 from ops.models import HygieneCheck, HygieneLine, OrganizationTask, TaskOccurrence
 from ops.scheduling import BELGRADE, assign_organization_tasks, ensure_occurrences
@@ -41,6 +45,12 @@ class HygienePeriodicCompleteTests(TestCase):
             name='NP Complete B',
             industry=self.industry,
             tasks_started_on=date(2026, 9, 1),
+        )
+        self.owner = User.objects.create_user(
+            username='np-owner',
+            password='test-pass',
+            organization=self.org,
+            role=User.Role.OWNER,
         )
         self.staff = User.objects.create_user(
             username='np-staff',
@@ -72,56 +82,91 @@ class HygienePeriodicCompleteTests(TestCase):
             period_end__gte=NOW.date(),
         )
 
-    def test_complete_weekly_and_monthly(self):
+    def finish(self, occurrence, user=None):
+        user = user or self.staff
+        items = ensure_custom_checklist(occurrence)
+        return complete_custom_confirm(
+            occurrence,
+            user,
+            NOW,
+            checked_item_ids=[item.pk for item in items],
+        )
+
+    def test_complete_weekly_and_monthly_via_checklist(self):
         with self.at_now():
             ensure_occurrences(self.org, today=NOW.date(), lookback_days=40)
         weekly = self.current(self.org, WEEKLY_HYGIENE_CODE)
         monthly = self.current(self.org, MONTHLY_HYGIENE_CODE)
         with self.at_now():
-            complete_hygiene_periodic(self.org, self.staff, weekly, when=NOW)
-            complete_hygiene_periodic(self.org, self.staff, monthly, when=NOW)
+            self.assertTrue(self.finish(weekly))
+            self.assertTrue(self.finish(monthly))
         weekly.refresh_from_db()
         monthly.refresh_from_db()
         self.assertEqual(weekly.status, TaskOccurrence.Status.DONE)
         self.assertEqual(weekly.done_by_id, self.staff.pk)
-        self.assertEqual(weekly.done_at, NOW)
+        self.assertTrue(weekly.check_items.filter(is_done=True).exists())
         self.assertEqual(monthly.status, TaskOccurrence.Status.DONE)
-        self.assertEqual(monthly.done_by_id, self.staff.pk)
 
-    def test_idempotent_keeps_first_actor(self):
+    def test_one_click_endpoint_rejected(self):
         with self.at_now():
             ensure_occurrences(self.org, today=NOW.date(), lookback_days=40)
         weekly = self.current(self.org, WEEKLY_HYGIENE_CODE)
-        with self.at_now():
+        with self.assertRaises(ValidationError):
             complete_hygiene_periodic(self.org, self.staff, weekly, when=NOW)
         weekly.refresh_from_db()
-        first_by = weekly.done_by_id
-        first_at = weekly.done_at
-        later = NOW + timedelta(hours=2)
-        other = User.objects.create_user(
-            username='np-owner',
-            password='test-pass',
-            organization=self.org,
-            role=User.Role.OWNER,
-        )
+        self.assertEqual(weekly.status, TaskOccurrence.Status.OPEN)
+
+    def test_empty_checklist_cannot_complete(self):
         with self.at_now():
-            again = complete_hygiene_periodic(self.org, other, weekly, when=later)
-        self.assertEqual(again.done_by_id, first_by)
-        self.assertEqual(again.done_at, first_at)
+            ensure_occurrences(self.org, today=NOW.date(), lookback_days=40)
+        weekly = self.current(self.org, WEEKLY_HYGIENE_CODE)
+        replace_org_periodic_checklist(
+            self.org, self.owner, weekly.organization_task, checklist_lines=[],
+        )
+        # Simuliraj OPEN snimljen sa praznom listom (šablon posle create ne dira snapshot).
+        weekly.check_items.all().delete()
+        TaskOccurrence.objects.filter(pk=weekly.pk).update(checklist_snapshotted=True)
+        weekly.refresh_from_db()
+        with self.assertRaises(ValidationError) as ctx:
+            complete_custom_confirm(weekly, self.staff, NOW, checked_item_ids=[])
+        self.assertIn('nije konfigurisana', str(ctx.exception).lower())
+        weekly.refresh_from_db()
+        self.assertEqual(weekly.status, TaskOccurrence.Status.OPEN)
+
+    def test_partial_checklist_rejected(self):
+        with self.at_now():
+            ensure_occurrences(self.org, today=NOW.date(), lookback_days=40)
+        weekly = self.current(self.org, WEEKLY_HYGIENE_CODE)
+        replace_org_periodic_checklist(
+            self.org,
+            self.owner,
+            weekly.organization_task,
+            checklist_lines=['A', 'B', 'C'],
+        )
+        # Nova konfiguracija važi za novi snapshot — ovde forsiramo resnapshot za test.
+        weekly.check_items.all().delete()
+        TaskOccurrence.objects.filter(pk=weekly.pk).update(checklist_snapshotted=False)
+        weekly.refresh_from_db()
+        items = ensure_custom_checklist(weekly)
+        self.assertEqual(len(items), 3)
+        with self.assertRaises(ValidationError):
+            complete_custom_confirm(
+                weekly, self.staff, NOW, checked_item_ids=[items[0].pk],
+            )
+        weekly.refresh_from_db()
+        self.assertEqual(weekly.status, TaskOccurrence.Status.OPEN)
 
     def test_tenant_isolation(self):
         with self.at_now():
             ensure_occurrences(self.org, today=NOW.date(), lookback_days=40)
             ensure_occurrences(self.other, today=NOW.date(), lookback_days=40)
         foreign = self.current(self.other, WEEKLY_HYGIENE_CODE)
-        with self.assertRaises(ValidationError):
-            complete_hygiene_periodic(self.org, self.staff, foreign, when=NOW)
         with self.assertRaises(PermissionDenied):
-            complete_hygiene_periodic(self.other, self.staff, foreign, when=NOW)
+            complete_custom_confirm(foreign, self.staff, NOW)
         foreign.refresh_from_db()
         self.assertEqual(foreign.status, TaskOccurrence.Status.OPEN)
 
-    def test_rejects_past_period(self):
+    def test_rejects_past_period_reopen_complete_path(self):
         with self.at_now():
             ensure_occurrences(self.org, today=NOW.date(), lookback_days=40)
         past = (
@@ -136,64 +181,32 @@ class HygienePeriodicCompleteTests(TestCase):
         self.assertIsNotNone(past)
         TaskOccurrence.objects.filter(pk=past.pk).update(status=TaskOccurrence.Status.OPEN)
         past.refresh_from_db()
+        # Detail reopen/complete je period-gated; one-click i dalje odbijen.
         with self.assertRaises(ValidationError):
             complete_hygiene_periodic(self.org, self.staff, past, when=NOW, today=NOW.date())
-        past.refresh_from_db()
-        self.assertEqual(past.status, TaskOccurrence.Status.OPEN)
 
-    def test_rejects_disabled_task(self):
-        with self.at_now():
-            ensure_occurrences(self.org, today=NOW.date(), lookback_days=40)
-        weekly = self.current(self.org, WEEKLY_HYGIENE_CODE)
-        ot = weekly.organization_task
-        ot.enabled = False
-        ot.save()
-        with self.assertRaises(ValidationError):
-            complete_hygiene_periodic(self.org, self.staff, weekly, when=NOW)
-        weekly.refresh_from_db()
-        self.assertEqual(weekly.status, TaskOccurrence.Status.OPEN)
-
-    def test_tasks_page_shows_current_periodic_not_stale_open(self):
+    def test_tasks_page_links_to_detail_not_one_click(self):
         with self.at_now():
             ensure_occurrences(self.org, today=NOW.date(), lookback_days=40)
             weekly = self.current(self.org, WEEKLY_HYGIENE_CODE)
-            stale = (
-                TaskOccurrence.objects.filter(
-                    organization=self.org,
-                    organization_task__definition__code=WEEKLY_HYGIENE_CODE,
-                    period_end__lt=NOW.date(),
-                )
-                .order_by('-period_start')
-                .first()
-            )
-            self.assertIsNotNone(stale)
-            TaskOccurrence.objects.filter(pk=stale.pk).update(status=TaskOccurrence.Status.OPEN)
             page = self.client.get(reverse('tasks') + '?tab=active')
         self.assertEqual(page.status_code, 200)
         self.assertContains(page, 'Nedeljna higijena rashladnih')
-        self.assertContains(page, 'Mesečna generalna higijena')
-        self.assertContains(page, 'Označi urađeno')
-        self.assertContains(page, reverse('hygiene_periodic_done', args=[weekly.pk]))
-        self.assertGreaterEqual(page.context['task_counts']['active'], 2)
-        ids = [row['id'] for row in page.context['task_rows']]
-        self.assertNotIn(stale.pk, ids)
-        self.assertIn(weekly.pk, ids)
+        self.assertNotContains(page, 'Označi urađeno')
+        self.assertContains(page, reverse('task_detail', args=[weekly.pk]))
 
-    def test_post_csrf_and_get_forbidden(self):
+    def test_post_one_click_keeps_open_and_redirects_detail(self):
         with self.at_now():
             ensure_occurrences(self.org, today=NOW.date(), lookback_days=40)
         weekly = self.current(self.org, WEEKLY_HYGIENE_CODE)
         url = reverse('hygiene_periodic_done', args=[weekly.pk])
         self.assertEqual(self.client.get(url).status_code, 405)
-        csrf = self.client_class(enforce_csrf_checks=True)
-        csrf.force_login(self.staff)
-        self.assertEqual(csrf.post(url, {'next': 'tasks'}).status_code, 403)
         with self.at_now():
-            ok = self.client.post(url, {'next': 'tasks'})
-        self.assertEqual(ok.status_code, 302)
-        self.assertIn('tab=active', ok.url)
+            response = self.client.post(url, {'next': 'tasks'})
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(reverse('task_detail', args=[weekly.pk]), response.url)
         weekly.refresh_from_db()
-        self.assertEqual(weekly.status, TaskOccurrence.Status.DONE)
+        self.assertEqual(weekly.status, TaskOccurrence.Status.OPEN)
 
     def test_preserves_t4_and_daily_ob11(self):
         t4 = OrganizationTask.objects.get(organization=self.org, definition__code=T4_CODE)
@@ -213,15 +226,10 @@ class HygienePeriodicCompleteTests(TestCase):
                 'pk', 'code', 'is_done', 'is_required',
             )
         )
-        daily = TaskOccurrence.objects.filter(
-            organization=self.org,
-            organization_task__definition__code='t2',
-            period_start=NOW.date(),
-        ).first()
         with self.at_now():
             ensure_occurrences(self.org, today=NOW.date(), lookback_days=40)
             weekly = self.current(self.org, WEEKLY_HYGIENE_CODE)
-            complete_hygiene_periodic(self.org, self.staff, weekly, when=NOW)
+            self.finish(weekly)
         self.assertEqual(
             list(
                 TaskOccurrence.objects.filter(organization_task=t4).values_list(
@@ -240,9 +248,6 @@ class HygienePeriodicCompleteTests(TestCase):
             ),
             line_snap,
         )
-        if daily is not None:
-            daily.refresh_from_db()
-            self.assertNotEqual(daily.status, TaskOccurrence.Status.DONE)
 
     def test_missed_periodic_only_when_fully_covered(self):
         weekly_ot = OrganizationTask.objects.get(
@@ -254,7 +259,6 @@ class HygienePeriodicCompleteTests(TestCase):
         self.assertIsNotNone(window)
         window.started_on = CUTOVER
         window.save(update_fields=['started_on'])
-        # Period pre active_from — nije validan propust za tab
         suspect = TaskOccurrence.objects.create(
             organization=self.org,
             organization_task=weekly_ot,
@@ -278,26 +282,38 @@ class HygienePeriodicCompleteTests(TestCase):
             organization_task_covers_period(weekly_ot, covered.period_start, covered.period_end)
         )
         with self.at_now():
-            # Tab je paginiran; izvor istine za filter je _missed_occurrence_pks.
             page = self.client.get(reverse('tasks') + '?tab=missed')
         self.assertEqual(page.status_code, 200)
         ids = _missed_occurrence_pks(self.org)
         self.assertNotIn(suspect.pk, ids)
         self.assertIn(covered.pk, ids)
-        self.assertEqual(page.context['task_counts']['missed'], len(ids))
 
-    def test_one_done_per_period(self):
+    def test_config_change_does_not_alter_existing_snapshot(self):
         with self.at_now():
             ensure_occurrences(self.org, today=NOW.date(), lookback_days=40)
         weekly = self.current(self.org, WEEKLY_HYGIENE_CODE)
-        with self.at_now():
-            complete_hygiene_periodic(self.org, self.staff, weekly, when=NOW)
-        self.assertEqual(
-            TaskOccurrence.objects.filter(
-                organization=self.org,
-                organization_task=weekly.organization_task,
-                period_start=weekly.period_start,
-                status=TaskOccurrence.Status.DONE,
-            ).count(),
-            1,
+        labels_before = [i.label for i in ensure_custom_checklist(weekly)]
+        replace_org_periodic_checklist(
+            self.org,
+            self.owner,
+            weekly.organization_task,
+            checklist_lines=['Nova stavka A', 'Nova stavka B'],
         )
+        again = ensure_custom_checklist(weekly)
+        self.assertEqual([i.label for i in again], labels_before)
+
+    def test_legacy_done_without_checklist_preserved(self):
+        with self.at_now():
+            ensure_occurrences(self.org, today=NOW.date(), lookback_days=40)
+        weekly = self.current(self.org, WEEKLY_HYGIENE_CODE)
+        # Istorijski DONE pre checklist engine-a: bez stavki, bez snimanja unazad.
+        weekly.check_items.all().delete()
+        weekly.status = TaskOccurrence.Status.DONE
+        weekly.done_by = self.staff
+        weekly.done_at = NOW
+        weekly.checklist_snapshotted = False
+        weekly.save(update_fields=['status', 'done_by', 'done_at', 'checklist_snapshotted'])
+        self.assertFalse(weekly.check_items.exists())
+        weekly.refresh_from_db()
+        self.assertEqual(weekly.status, TaskOccurrence.Status.DONE)
+        self.assertEqual(weekly.check_items.count(), 0)

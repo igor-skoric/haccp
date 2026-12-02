@@ -247,8 +247,8 @@ class TaskSettingsTests(TestCase):
         self.assertFalse(OrganizationTask.objects.filter(organization=empty).exists())
         self.client.force_login(owner)
         page = self.client.get(reverse('task_settings'))
-        self.assertContains(page, 'Ovom objektu još nisu dodeljeni zadaci.')
-        self.assertContains(page, 'Dodeli zadatke iz kataloga')
+        self.assertContains(page, 'Još nema zadataka za ovaj objekat.')
+        self.assertContains(page, 'Uvezi standardne zadatke')
         response = self.client.post(
             reverse('task_settings'),
             {'action': 'assign_catalog'},

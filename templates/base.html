@@ -6,10 +6,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>{% block title %}HACCP{% endblock %}</title>
-  <link rel="preload" href="{% static 'fonts/ibm-plex-sans-latin.woff2' %}" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="{% static 'fonts/ibm-plex-sans-latin-ext.woff2' %}" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="{% static 'css/fonts.css' %}?v=font1">
-  <link rel="stylesheet" href="{% static 'css/app.css' %}?v=pro58">
+  <link rel="preload" href="{% static 'fonts/inter-latin.woff2' %}" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="{% static 'fonts/inter-latin-ext.woff2' %}" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="{% static 'css/fonts.css' %}?v=font2">
+  <link rel="stylesheet" href="{% static 'css/app.css' %}?v=pro105">
 </head>
 <body class="{% if request.user.is_authenticated %}app-shell{% endif %}">
   {% if is_impersonating %}
@@ -18,6 +18,7 @@
         Pregled kao
         <strong>{{ request.user.get_full_name|default:request.user.username }}</strong>
         {% if request.tenant %}({{ request.tenant.name }}){% endif %}
+        <span class="support-banner-label">samo pregled</span>
       </p>
       <form method="post" action="{% url 'view_as_stop' %}">
         {% csrf_token %}
@@ -25,14 +26,34 @@
       </form>
     </div>
   {% endif %}
+  {% if in_location_work %}
+    <div class="support-banner" role="status">
+      <p>
+        {% if support_company_name %}<strong>{{ support_company_name }}</strong>{% endif %}
+        {% if support_location_name %} · {{ support_location_name }}{% endif %}
+        <span class="support-banner-label">Podrška · administrator platforme</span>
+      </p>
+      <form method="post" action="{% url 'leave_location_work' %}">
+        {% csrf_token %}
+        <button type="submit">Izađi</button>
+      </form>
+    </div>
+  {% endif %}
+  {% if tenant_is_archived %}
+    <div class="archive-banner" role="status">
+      <p>Arhivirani objekat — pregled istorije</p>
+    </div>
+  {% elif operations_resume_on %}
+    <div class="archive-banner" role="status">
+      <p>Pregled istorije — operativni rad počinje {{ operations_resume_on|date:"d.m.Y." }}</p>
+    </div>
+  {% endif %}
   <header class="site-header">
     <div class="header-inner">
       <div class="header-left">
         {% if back_url %}
           <a class="back-btn" href="{{ back_url }}" aria-label="Nazad">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M15 6 L9 12 L15 18"/>
-            </svg>
+            {% include 'partials/icon.html' with name='arrow-left' css='ui-icon' %}
           </a>
         {% else %}
           <a class="brand" href="{% if can_pick_org %}{% url 'platform_clients' %}{% elif request.user.is_authenticated %}{% url 'today' %}{% else %}{% url 'home' %}{% endif %}">
@@ -40,78 +61,71 @@
             <span>HACCP</span>
           </a>
         {% endif %}
+        {% if can_switch_location %}
+          <form method="post" action="{% url 'switch_location' %}" class="location-switch">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{% url 'today' %}">
+            <label class="sr-only" for="active-location">Lokacija</label>
+            <select id="active-location" name="lokacija" onchange="this.form.submit()">
+              {% for loc in accessible_locations %}
+                <option value="{{ loc.pk }}"{% if request.tenant and request.tenant.pk == loc.pk %} selected{% endif %}>{{ loc.name }}</option>
+              {% endfor %}
+            </select>
+          </form>
+        {% endif %}
       </div>
       {% if request.user.is_authenticated %}
         <a class="header-settings {% if nav == 'settings' %}is-on{% endif %}" href="{% url 'settings' %}" aria-label="Podešavanja" title="Podešavanja">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path fill="currentColor" d="M19.14 12.94a7.4 7.4 0 0 0 .06-.94c0-.32-.02-.64-.07-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.61-.22l-2.39.96a7.2 7.2 0 0 0-1.62-.94l-.36-2.54a.5.5 0 0 0-.5-.42h-3.84a.5.5 0 0 0-.5.42l-.36 2.54c-.59.23-1.14.54-1.63.94l-2.39-.96a.5.5 0 0 0-.6.22L2.74 8.84a.5.5 0 0 0 .12.64l2.03 1.58c-.05.3-.07.62-.07.94s.02.64.07.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.13.23.4.32.61.22l2.39-.96c.49.4 1.04.71 1.63.94l.36 2.54c.05.24.26.42.5.42h3.84c.24 0 .45-.18.5-.42l.36-2.54c.59-.23 1.14-.54 1.62-.94l2.39.96c.22.09.48 0 .61-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/>
-          </svg>
+          {% include 'partials/icon.html' with name='settings' css='ui-icon' %}
         </a>
       {% else %}
         <nav class="site-nav">
-          <a href="{% url 'login' %}">Prijava</a>
-          <a class="nav-cta" href="{% url 'register' %}">Registracija</a>
+          <a href="{% url 'login' %}"{% if request.resolver_match.url_name == 'login' %} aria-current="page"{% endif %}>Prijava</a>
+          <a class="nav-cta" href="{% url 'register' %}"{% if request.resolver_match.url_name == 'register' %} aria-current="page"{% endif %}>Registracija</a>
         </nav>
       {% endif %}
     </div>
   </header>
 
   {% if request.user.is_authenticated %}
-    <nav class="tabbar{% if not can_pick_org %} tabbar-main{% endif %}" aria-label="Glavni meni">
+    <nav class="tabbar{% if not can_pick_org or in_location_work %} tabbar-main{% endif %}" aria-label="Glavni meni">
       <p class="tabbar-title">Meni</p>
-      {% if can_pick_org %}
+      {% if can_pick_org and not in_location_work %}
         <a class="{% if nav == 'clients' %}is-on{% endif %}" href="{% url 'platform_clients' %}">
-          <svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" d="M4 20V8l8-4 8 4v12"/>
-            <path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M9 20v-6h6v6"/>
-          </svg>
+          {% include 'partials/icon.html' with name='building' css='tab-icon' %}
           <span class="tab-label">Klijenti</span>
         </a>
+        <a class="{% if nav == 'documents' %}is-on{% endif %}" href="{% url 'platform_documents' %}">
+          {% include 'partials/icon.html' with name='file-text' css='tab-icon' %}
+          <span class="tab-label">Dokumenti</span>
+        </a>
         <a class="tab-settings {% if nav == 'settings' %}is-on{% endif %}" href="{% url 'settings' %}">
-          <svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path fill="currentColor" d="M19.14 12.94a7.4 7.4 0 0 0 .06-.94c0-.32-.02-.64-.07-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.61-.22l-2.39.96a7.2 7.2 0 0 0-1.62-.94l-.36-2.54a.5.5 0 0 0-.5-.42h-3.84a.5.5 0 0 0-.5.42l-.36 2.54c-.59.23-1.14.54-1.63.94l-2.39-.96a.5.5 0 0 0-.6.22L2.74 8.84a.5.5 0 0 0 .12.64l2.03 1.58c-.05.3-.07.62-.07.94s.02.64.07.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.13.23.4.32.61.22l2.39-.96c.49.4 1.04.71 1.63.94l.36 2.54c.05.24.26.42.5.42h3.84c.24 0 .45-.18.5-.42l.36-2.54c.59-.23 1.14-.54 1.62-.94l2.39.96c.22.09.48 0 .61-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/>
-          </svg>
+          {% include 'partials/icon.html' with name='settings' css='tab-icon' %}
           <span class="tab-label">Podešavanja</span>
         </a>
       {% else %}
         <a class="{% if nav == 'today' %}is-on{% endif %}" href="{% url 'today' %}">
-          <svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" d="M4 10.5 12 4l8 6.5V20H15v-6H9v6H4z"/>
-          </svg>
+          {% include 'partials/icon.html' with name='house' css='tab-icon' %}
           <span class="tab-label">Početna</span>
         </a>
         <a class="{% if nav == 'tasks' %}is-on{% endif %}" href="{% url 'tasks' %}">
-          <svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M9 6h11M9 12h11M9 18h11"/>
-            <path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M4 6.5 5.2 7.7 7.2 5.2M4 12.5 5.2 13.7 7.2 11.2M4 18.5 5.2 19.7 7.2 17.2"/>
-          </svg>
+          {% include 'partials/icon.html' with name='tasks' css='tab-icon' %}
           <span class="tab-label">Zadaci</span>
         </a>
         <a class="{% if nav == 'temps' %}is-on{% endif %}" href="{% url 'temperatures' %}">
-          <svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M10 14.2V6.2a2 2 0 1 1 4 0v8a3.4 3.4 0 1 1-4 0z"/>
-            <path fill="currentColor" d="M12 16.6a1.15 1.15 0 1 0 .01 0z"/>
-          </svg>
+          {% include 'partials/icon.html' with name='thermometer' css='tab-icon' %}
           <span class="tab-label"><span class="tab-short">Temp.</span><span class="tab-full">Temperature</span></span>
         </a>
         <a class="{% if nav == 'alerts' %}is-on{% endif %}" href="{% url 'alerts' %}">
-          <svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" d="M6 16V11a6 6 0 0 1 12 0v5l1.6 2H4.4z"/>
-            <path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M10 19a2 2 0 0 0 4 0"/>
-          </svg>
+          {% include 'partials/icon.html' with name='bell' css='tab-icon' %}
           <span class="tab-label">Alerti</span>
         </a>
         <a class="{% if nav == 'docs' %}is-on{% endif %}" href="{% url 'dashboard' %}" aria-label="Dokumentacija">
-          <svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" d="M7 4h7l4 4v12H7z"/>
-            <path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M14 4v4h4M9.5 12h5M9.5 15.5h5M9.5 19h3"/>
-          </svg>
+          {% include 'partials/icon.html' with name='file-text' css='tab-icon' %}
           <span class="tab-label"><span class="tab-short">Docs</span><span class="tab-full">Dokumentacija</span></span>
         </a>
         <a class="tab-settings {% if nav == 'settings' %}is-on{% endif %}" href="{% url 'settings' %}">
-          <svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path fill="currentColor" d="M19.14 12.94a7.4 7.4 0 0 0 .06-.94c0-.32-.02-.64-.07-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.61-.22l-2.39.96a7.2 7.2 0 0 0-1.62-.94l-.36-2.54a.5.5 0 0 0-.5-.42h-3.84a.5.5 0 0 0-.5.42l-.36 2.54c-.59.23-1.14.54-1.63.94l-2.39-.96a.5.5 0 0 0-.6.22L2.74 8.84a.5.5 0 0 0 .12.64l2.03 1.58c-.05.3-.07.62-.07.94s.02.64.07.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.13.23.4.32.61.22l2.39-.96c.49.4 1.04.71 1.63.94l.36 2.54c.05.24.26.42.5.42h3.84c.24 0 .45-.18.5-.42l.36-2.54c.59-.23 1.14-.54 1.62-.94l2.39.96c.22.09.48 0 .61-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/>
-          </svg>
+          {% include 'partials/icon.html' with name='settings' css='tab-icon' %}
           <span class="tab-label">Podešavanja</span>
         </a>
       {% endif %}
@@ -119,17 +133,19 @@
   {% endif %}
 
   <main>
-    {% if messages %}
-      <div class="wrap" style="padding-top: 0.8rem">
-        <ul class="messages">
-          {% for message in messages %}
-            <li{% if message.tags %} class="{{ message.tags }}"{% endif %}>{{ message }}</li>
-          {% endfor %}
-        </ul>
-      </div>
-    {% endif %}
     {% block content %}{% endblock %}
   </main>
+  {% if messages %}
+    <div class="toast-stack" id="toasts">
+      {% for message in messages %}
+        <p class="toast {{ message.tags }}" role="status">{{ message }}</p>
+      {% endfor %}
+    </div>
+  {% endif %}
+  {% if request.user.is_authenticated %}
+    {% include 'partials/_confirm_dialog.html' %}
+  {% endif %}
+  <script src="{% static 'js/ui.js' %}?v=10"></script>
   {% block scripts %}{% endblock %}
 </body>
 </html>

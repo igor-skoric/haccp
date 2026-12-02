@@ -9,23 +9,41 @@
 
     <div class="stat-row summary-stats alerts-stats" aria-label="Pregled alarma">
       <div class="stat {% if episode_counts.active %}stat-bad{% endif %}">
-        <span class="stat-k">Aktivni</span>
+        <span class="stat-k">
+          {% include 'partials/icon.html' with name='alert' css='stat-k-icon' %}
+          Aktivni
+        </span>
         <strong>{{ episode_counts.active }}</strong>
       </div>
       <div class="stat {% if episode_counts.needs_handling %}stat-bad{% endif %}">
-        <span class="stat-k">Čeka obradu</span>
+        <span class="stat-k">
+          {% include 'partials/icon.html' with name='bell' css='stat-k-icon' %}
+          Potrebna reakcija
+        </span>
         <strong>{{ episode_counts.needs_handling }}</strong>
       </div>
       <div class="stat">
-        <span class="stat-k">Obrađeno</span>
+        <span class="stat-k">
+          {% include 'partials/icon.html' with name='check' css='stat-k-icon' %}
+          Rešeno
+        </span>
         <strong>{{ episode_counts.history }}</strong>
       </div>
     </div>
 
     <nav class="filter-tabs alerts-tabs tabs-cols-3" aria-label="Filter alarma">
-      <a class="filter-tab alerts-tab{% if alerts_tab == 'active' %} is-on{% endif %}" href="{% url 'alerts' %}?tab=active">Aktivni</a>
-      <a class="filter-tab alerts-tab{% if alerts_tab == 'needs' %} is-on{% endif %}" href="{% url 'alerts' %}?tab=needs">Čeka obradu</a>
-      <a class="filter-tab alerts-tab{% if alerts_tab == 'history' %} is-on{% endif %}" href="{% url 'alerts' %}?tab=history">Istorija</a>
+      <a class="filter-tab alerts-tab{% if alerts_tab == 'active' %} is-on{% endif %}" href="{% url 'alerts' %}?tab=active">
+        {% include 'partials/icon.html' with name='alert' css='filter-tab-icon' %}
+        Aktivni
+      </a>
+      <a class="filter-tab alerts-tab{% if alerts_tab == 'needs' %} is-on{% endif %}" href="{% url 'alerts' %}?tab=needs">
+        {% include 'partials/icon.html' with name='bell' css='filter-tab-icon' %}
+        Potrebna reakcija
+      </a>
+      <a class="filter-tab alerts-tab{% if alerts_tab == 'history' %} is-on{% endif %}" href="{% url 'alerts' %}?tab=history">
+        {% include 'partials/icon.html' with name='clipboard' css='filter-tab-icon' %}
+        Istorija
+      </a>
     </nav>
 
     {% if alert_items %}
@@ -40,11 +58,11 @@
       </div>
     {% else %}
       {% if alerts_tab == 'active' %}
-        {% include 'partials/_empty_state.html' with message='Nema aktivnih alarma.' %}
+        {% include 'partials/_empty_state.html' with icon='bell' title='Nema aktivnih alarma.' description='Nema temperaturnih odstupanja koja još traju.' %}
       {% elif alerts_tab == 'needs' %}
-        {% include 'partials/_empty_state.html' with message='Nema stavki koje čekaju obradu.' %}
+        {% include 'partials/_empty_state.html' with icon='alert' title='Nema stavki sa potrebnom reakcijom.' description='Kada se temperatura normalizuje, ovde čeka evidencija reakcije.' %}
       {% else %}
-        {% include 'partials/_empty_state.html' with message='Još nema obrađenih epizoda.' %}
+        {% include 'partials/_empty_state.html' with icon='check' title='Još nema rešenih alarma.' description='Ovde ulaze epizode sa normalizovanom temperaturom i evidentiranom reakcijom.' %}
       {% endif %}
     {% endif %}
   </div>

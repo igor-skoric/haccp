@@ -5,50 +5,65 @@
 {% block content %}
 <section class="section">
   <div class="wrap board-page tasks-page">
-    {% include 'partials/_page_header.html' with title='Zadaci' %}
+    <div class="page-header">
+      <h1>Zadaci</h1>
+      <a class="button button-ghost tasks-receiving-btn" href="{% url 'receiving_list' %}">
+        {% include 'partials/icon.html' with name='package-plus' css='btn-icon' %}
+        Prijem sirovina
+      </a>
+    </div>
 
     <div class="stat-row summary-stats alerts-stats tasks-stats" aria-label="Pregled zadataka">
       <div class="stat {% if task_counts.active %}stat-bad{% endif %}">
-        <span class="stat-k">Aktivni</span>
+        <span class="stat-k">
+          {% include 'partials/icon.html' with name='tasks' css='stat-k-icon' %}
+          Aktivni
+        </span>
         <strong>{{ task_counts.active }}</strong>
       </div>
       <div class="stat">
-        <span class="stat-k">Završeni</span>
+        <span class="stat-k">
+          {% include 'partials/icon.html' with name='check' css='stat-k-icon' %}
+          Završeni
+        </span>
         <strong>{{ task_counts.done }}</strong>
       </div>
       <div class="stat {% if task_counts.missed %}stat-bad{% endif %}">
-        <span class="stat-k">Propušteni</span>
+        <span class="stat-k">
+          {% include 'partials/icon.html' with name='clipboard' css='stat-k-icon' %}
+          Propušteni
+        </span>
         <strong>{{ task_counts.missed }}</strong>
       </div>
-      {% if tasks_tab == 'missed' %}
-        <div class="stat {% if missed_unexplained %}stat-bad{% endif %}">
-          <span class="stat-k">Bez objašnjenja</span>
-          <strong>{{ missed_unexplained }}</strong>
-        </div>
-      {% endif %}
     </div>
     <nav class="filter-tabs alerts-tabs tabs-cols-3 tasks-tabs" aria-label="Filter zadataka">
-      <a class="filter-tab alerts-tab{% if tasks_tab == 'active' %} is-on{% endif %}" href="{% url 'tasks' %}?tab=active">Aktivni</a>
-      <a class="filter-tab alerts-tab{% if tasks_tab == 'done' %} is-on{% endif %}" href="{% url 'tasks' %}?tab=done">Završeni</a>
-      <a class="filter-tab alerts-tab{% if tasks_tab == 'missed' %} is-on{% endif %}" href="{% url 'tasks' %}?tab=missed">Propušteni</a>
+      <a class="filter-tab alerts-tab{% if tasks_tab == 'active' %} is-on{% endif %}" href="{% url 'tasks' %}?tab=active">
+        {% include 'partials/icon.html' with name='tasks' css='filter-tab-icon' %}
+        Aktivni
+      </a>
+      <a class="filter-tab alerts-tab{% if tasks_tab == 'done' %} is-on{% endif %}" href="{% url 'tasks' %}?tab=done">
+        {% include 'partials/icon.html' with name='check' css='filter-tab-icon' %}
+        Završeni
+      </a>
+      <a class="filter-tab alerts-tab{% if tasks_tab == 'missed' %} is-on{% endif %}" href="{% url 'tasks' %}?tab=missed">
+        {% include 'partials/icon.html' with name='clipboard' css='filter-tab-icon' %}
+        Propušteni
+      </a>
     </nav>
 
     {% if tasks_tab == 'active' %}
-      <div class="tasks-receiving-head">
-        <a class="quiet-link" href="{% url 'receiving_list' %}?from=tasks">Istorija prijema</a>
-      </div>
-      {% if receiving.available or receiving.open_count %}
-        {% include 'ops/_receiving_card.html' with receiving=receiving next='tasks' from_key=from_key %}
-      {% endif %}
-
       {% if task_rows %}
         <div class="task-list">
           {% for task in task_rows %}
-            {% include 'ops/_task_row.html' with task=task next='tasks' from_key=from_key %}
+            {% include 'ops/_task_row.html' with task=task next='tasks' from_key=from_key duty_detail=True can_configure=can_configure %}
           {% endfor %}
         </div>
       {% else %}
-        {% include 'partials/_empty_state.html' with message='Nema aktivnih obaveza.' %}
+        {% include 'partials/_empty_state.html' with icon='tasks' title='Nema aktivnih zadataka za danas.' description='Svi zadaci su završeni ili nisu planirani za danas.' %}
+      {% endif %}
+
+      {% if receiving_session %}
+        {% include 'ops/_receiving_session_modal.html' %}
       {% endif %}
 
     {% elif tasks_tab == 'done' %}
@@ -60,7 +75,7 @@
         </div>
         {% include 'partials/_pager.html' with page_obj=page_obj tab='done' %}
       {% else %}
-        {% include 'partials/_empty_state.html' with message='Nema završenih zadataka.' %}
+        {% include 'partials/_empty_state.html' with icon='check' title='Nema završenih zadataka.' description='Kada završiš obavezu, pojaviće se ovde.' %}
       {% endif %}
 
     {% else %}
@@ -75,7 +90,7 @@
         </div>
         {% include 'partials/_pager.html' with page_obj=page_obj tab='missed' %}
       {% else %}
-        {% include 'partials/_empty_state.html' with message='Nema propuštenih zadataka.' %}
+        {% include 'partials/_empty_state.html' with icon='clipboard' title='Nema propuštenih zadataka.' description='Propuštene obaveze koje čekaju objašnjenje pojaviće se ovde.' %}
       {% endif %}
     {% endif %}
   </div>

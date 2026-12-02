@@ -30,7 +30,10 @@
       {% endif %}
       {% for item in sections %}
         <a href="{{ item.url }}">
-          <strong>{{ item.title }}</strong>
+          <span class="row-main">
+            {% include 'partials/icon.html' with name=item.icon %}
+            <strong>{{ item.title }}</strong>
+          </span>
           <span>{{ item.summary }}</span>
         </a>
       {% endfor %}

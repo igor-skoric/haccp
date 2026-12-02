@@ -36,11 +36,13 @@ class TemperatureFlowTests(TestCase):
     def test_record_within_limits_and_show_on_page(self):
         spot = ColdSpot.objects.filter(organization=self.org).first()
         self.client.force_login(self.staff)
-        response = self.client.post(reverse('temperatures'), {
-            'cold_spot': spot.pk,
-            'value_c': '5.0',
-            'corrective_action': '',
-        })
+        response = self.client.post(
+            reverse('temperature_spot_history', args=[spot.pk]),
+            {
+                'value_c': '5.0',
+                'corrective_action': '',
+            },
+        )
         self.assertEqual(response.status_code, 302)
         self.assertEqual(TemperatureReading.objects.filter(organization=self.org).count(), 1)
         page = self.client.get(reverse('temperatures'))
@@ -53,11 +55,13 @@ class TemperatureFlowTests(TestCase):
 
         spot = ColdSpot.objects.filter(organization=self.org).first()
         self.client.force_login(self.staff)
-        response = self.client.post(reverse('temperatures'), {
-            'cold_spot': spot.pk,
-            'value_c': '11.0',
-            'corrective_action': '',
-        })
+        response = self.client.post(
+            reverse('temperature_spot_history', args=[spot.pk]),
+            {
+                'value_c': '11.0',
+                'corrective_action': '',
+            },
+        )
         self.assertEqual(response.status_code, 302)
         reading = TemperatureReading.objects.get()
         self.assertFalse(reading.is_within_limits)

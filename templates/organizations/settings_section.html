@@ -8,7 +8,7 @@
     <h1>{{ section.title }}</h1>
 
     {% if section.slug == 'temperatura' %}
-      <p class="lede">Podrazumevane granice objekta. Pojedinačne merne pozicije mogu imati sopstvene granice.</p>
+      <p class="lede">Podrazumevane granice objekta. Svaka pozicija radi ručno. ID uređaja je opcioni i ostaje spreman za kasnija očitavanja sa uređaja.</p>
     {% endif %}
 
     <form method="post" class="stack-form settings-detail" novalidate>
@@ -30,46 +30,94 @@
       <button class="button settings-save" type="submit">Sačuvaj</button>
     </form>
 
-    {% if spot_rows %}
+    {% if section.slug == 'temperatura' %}
       <div class="block-head" style="margin-top: 1.5rem">
-        <h2>Merne pozicije</h2>
+        <h2>
+          <span class="loc-detail-count">{{ spot_rows|length }}</span>
+          Merne pozicije
+        </h2>
+        <button class="button" type="button" data-open-modal="add-spot">
+          {% include 'partials/icon.html' with name='plus' css='btn-icon' %}
+          Dodaj poziciju
+        </button>
       </div>
       {% for row in spot_rows %}
         <article class="settings-spot-card">
-          <div class="block-head">
-            <h3>{{ row.spot.group_name }} · {{ row.spot.label }}</h3>
-            <span class="muted-inline">
-              {% if row.uses_default %}
-                Efektivno: {{ row.effective_min }}–{{ row.effective_max }} °C (podrazumevano)
-              {% else %}
-                Efektivno: {{ row.effective_min }}–{{ row.effective_max }} °C
-              {% endif %}
-            </span>
-          </div>
-          <form method="post" class="stack-form settings-detail" novalidate>
-            {% csrf_token %}
-            <input type="hidden" name="action" value="save_spot">
-            <input type="hidden" name="spot_id" value="{{ row.spot.pk }}">
-            {% for field in row.form %}
-              <div class="form-row{% if field.name != 'monitoring_enabled' %} form-row-half{% endif %}">
-                {% if field.name == 'monitoring_enabled' %}
-                  <label class="check-line" for="{{ field.id_for_label }}">
-                    {{ field }}
-                    <span>{{ field.label }}</span>
-                  </label>
-                  <p class="lede" style="margin: 0.2rem 0 0">Ne uključuje offline alarme dok IoT nije povezan.</p>
+          <div class="settings-spot-top">
+            <div class="settings-spot-main">
+              <h3>{{ row.spot.display_name }}</h3>
+              <p class="muted-inline">
+                {% if row.uses_default %}
+                  {{ row.effective_min }}–{{ row.effective_max }} °C · podrazumevano
                 {% else %}
-                  <label for="{{ field.id_for_label }}">{{ field.label }}</label>
-                  {{ field }}
-                  {% if field.help_text %}<span class="muted-inline">{{ field.help_text }}</span>{% endif %}
+                  {{ row.effective_min }}–{{ row.effective_max }} °C
                 {% endif %}
-                {{ field.errors }}
+              </p>
+              <p class="muted-inline">
+                {% if row.spot.has_device %}Uređaj {{ row.spot.device_id }} · ručni unos i dalje važi{% else %}Ručni unos{% endif %}
+                {% if row.spot.description %} · {{ row.spot.description }}{% endif %}
+              </p>
+              <p class="muted-inline">
+                {% if row.spot.monitoring_enabled %}Automatski monitoring uključen{% else %}Automatski monitoring isključen{% endif %}
+                · interval {{ row.spot.expected_interval_minutes }} min
+                · tolerancija {{ row.spot.alarm_tolerance_minutes }} min
+              </p>
+            </div>
+            <div class="settings-spot-actions">
+              <button
+                class="button button-ghost"
+                type="button"
+                data-open-modal="{{ row.history_modal_id }}"
+              >
+                Istorija promena
+              </button>
+              <button
+                class="general-icon-btn"
+                type="button"
+                data-open-modal="{{ row.edit_modal_id }}"
+                aria-label="Izmeni {{ row.spot.display_name }}"
+                title="Izmeni"
+              >
+                {% include 'partials/icon.html' with name='pencil' css='btn-icon' %}
+              </button>
+            </div>
+          </div>
+          {% include 'organizations/_spot_edit_modal.html' with modal_id=row.edit_modal_id title=row.spot.display_name form=row.form spot_id=row.spot.pk note='Granice temperature (od–do) i monitoring za ovu mernu poziciju.' %}
+          <dialog class="modal" id="{{ row.history_modal_id }}" aria-labelledby="{{ row.history_modal_id }}-title">
+            <div class="modal-card">
+              <header class="modal-head">
+                <h2 id="{{ row.history_modal_id }}-title">Istorija promena</h2>
+                <p class="lede">{{ row.spot.display_name }}</p>
+              </header>
+              <div class="modal-body">
+                {% if row.history_rows %}
+                  <div class="spot-history-list">
+                    {% for item in row.history_rows %}
+                      <article class="spot-history-item">
+                        <h3>{{ item.type_label }}</h3>
+                        {% for line in item.lines %}
+                          <p class="muted-inline">{{ line.label }}: {{ line.previous }} → {{ line.new }}</p>
+                        {% endfor %}
+                        <p class="muted-inline">{{ item.event.occurred_at|date:"d.m.Y." }} u {{ item.event.occurred_at|date:"H:i" }}</p>
+                        <p class="muted-inline">Izmenio: {{ item.actor_label }}</p>
+                        {% if item.event.reason %}
+                          <p class="muted-inline">Razlog: {{ item.event.reason }}</p>
+                        {% endif %}
+                      </article>
+                    {% endfor %}
+                  </div>
+                {% else %}
+                  {% include 'partials/_empty_state.html' with icon='clipboard' title='Nema zabeleženih promena.' description='Istorija se popunjava od uvođenja audita konfiguracije.' %}
+                {% endif %}
               </div>
-            {% endfor %}
-            <button class="button settings-save" type="submit">Sačuvaj poziciju</button>
-          </form>
+              <div class="modal-actions">
+                <button class="button button-ghost" type="button" data-close-modal>Zatvori</button>
+              </div>
+            </div>
+          </dialog>
         </article>
       {% endfor %}
+      {% include 'organizations/_object_modal.html' with modal_id='add-spot' title='Nova merna pozicija' note='Odmah izaberi granice od–do. Bez ID uređaja merenje je ručno; sa ID-jem ista pozicija kasnije prima i podatke sa uređaja.' form=add_form action='add_spot' submit_label='Dodaj' %}
     {% endif %}
   </div>
 </section>

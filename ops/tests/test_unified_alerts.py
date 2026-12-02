@@ -127,7 +127,7 @@ class UnifiedAlertsBoardTests(TestCase):
         )
         page = self.client.get(reverse('alerts') + '?tab=history')
         self.assertEqual(page.context['episode_counts']['history'], 1)
-        self.assertContains(page, 'Oporavljeno · obrađeno')
+        self.assertContains(page, 'Rešeno')
         self.assertContains(page, 'Ručno OB-10')
         active = self.client.get(reverse('alerts') + '?tab=active')
         self.assertEqual(active.context['episode_counts']['active'], 0)
@@ -140,7 +140,7 @@ class UnifiedAlertsBoardTests(TestCase):
         ep = AlarmEpisode.objects.get(organization=self.org, source=AlarmEpisode.Source.MANUAL)
         page = self.client.get(reverse('alerts') + '?tab=needs')
         self.assertEqual(page.context['episode_counts']['needs_handling'], 1)
-        self.assertContains(page, 'Oporavljeno — čeka obradu')
+        self.assertContains(page, 'Potrebna reakcija')
 
         self.client.post(reverse('alarm_episode_react', args=[ep.pk]), {
             'note': 'Naknadna beleška',

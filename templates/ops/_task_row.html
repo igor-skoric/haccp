@@ -1,4 +1,6 @@
-{% if task.can_create_receiving %}
+{% if task.is_temperature_duty and task.temperature_duty %}
+  {% include 'ops/_temperature_duty_card.html' with task=task duty_detail=duty_detail from_key=from_key can_configure=can_configure %}
+{% elif task.can_create_receiving %}
   <form method="post" action="{% url 'receiving_create' %}">
     {% csrf_token %}
     <input type="hidden" name="next" value="{{ next }}">
@@ -21,20 +23,58 @@
     </div>
     <span class="task-when{% if task.action_label %} task-action{% endif %}">{{ task.action_label|default:task.when }}</span>
   </a>
-{% elif task.can_confirm %}
-  <form method="post" action="{% url 'task_done' task.id %}">
-    {% csrf_token %}
-    <input type="hidden" name="next" value="{{ next }}">
-    <button class="task-row prio-{{ task.priority }}" type="submit">
-      <span class="task-check" aria-hidden="true">{{ task.mark }}</span>
-      <div class="task-main">
-        <strong>{{ task.title }}</strong>
-        <span>{{ task.meta }}{% if task.when %} · {{ task.when }}{% endif %}</span>
-        {% if task.confirm_note %}<span class="task-confirm-note">{{ task.confirm_note }}</span>{% endif %}
-      </div>
-      <span class="task-when task-action">{{ task.action_label }}</span>
-    </button>
-  </form>
+{% elif task.can_complete_form %}
+  <button class="task-row prio-{{ task.priority }}" type="button" data-open-modal="{{ task.complete_modal_id }}">
+    <span class="task-check" aria-hidden="true">{{ task.mark }}</span>
+    <div class="task-main">
+      <strong>{{ task.title }}</strong>
+      <span>{{ task.meta }}{% if task.when %} · {{ task.when }}{% endif %}</span>
+      {% if task.confirm_note %}<span class="task-confirm-note">{{ task.confirm_note }}</span>{% endif %}
+    </div>
+    <span class="task-when task-action">{{ task.action_label }}</span>
+  </button>
+  <dialog class="modal" id="{{ task.complete_modal_id }}" aria-labelledby="{{ task.complete_modal_id }}-title">
+    <div class="modal-card">
+      <header class="modal-head">
+        <h2 id="{{ task.complete_modal_id }}-title">{{ task.title }}</h2>
+        <p class="lede">
+          {% if task.needs_completion_extras %}
+            Potvrdi izvršenje{% if task.note_required %}; napomena je obavezna{% elif task.note_policy != 'none' %}; napomena je opciona{% endif %}.
+          {% else %}
+            Potvrdi da je zadatak urađen.
+          {% endif %}
+        </p>
+      </header>
+      <form method="post" action="{% url 'task_done' task.id %}" class="modal-form" novalidate>
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ next }}">
+        <div class="modal-body">
+          {% if task.checklist %}
+            <div class="check-list">
+              {% for item in task.checklist %}
+                <label class="check-line" for="check-{{ task.id }}-{{ item.id }}">
+                  <input type="checkbox" name="checklist_item" value="{{ item.id }}" id="check-{{ task.id }}-{{ item.id }}">
+                  <span>{{ item.label }}</span>
+                </label>
+              {% endfor %}
+            </div>
+          {% endif %}
+          {% if task.note_policy != 'none' %}
+            <div class="form-row"{% if task.checklist %} style="margin-top: 0.75rem"{% endif %}>
+              <label for="note-{{ task.id }}">Napomena{% if task.note_required %} *{% endif %}</label>
+              <textarea class="input" name="note" id="note-{{ task.id }}" rows="3"{% if task.note_required %} required{% endif %}></textarea>
+            </div>
+          {% elif not task.checklist %}
+            <p class="lede" style="margin: 0">{{ task.meta }}{% if task.when %} · {{ task.when }}{% endif %}</p>
+          {% endif %}
+        </div>
+        <div class="modal-actions">
+          <button class="button" type="submit">Potvrdi</button>
+          <button class="button button-ghost" type="button" data-close-modal>Otkaži</button>
+        </div>
+      </form>
+    </div>
+  </dialog>
 {% elif task.can_complete_periodic %}
   <form method="post" action="{% url 'hygiene_periodic_done' task.id %}">
     {% csrf_token %}

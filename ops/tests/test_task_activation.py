@@ -26,12 +26,15 @@ class TaskActivationTests(TestCase):
 
     def test_new_organization_has_no_retroactive_misses(self):
         form = RegistrationForm(data={
-            'organization_name': 'Nova aktivacija',
+            'company_name': 'Nova aktivacija',
+            'location_name': 'Pogon',
+            'address': 'Industrijska 4',
             'industry': self.industry.pk,
             'first_name': 'Iva',
             'last_name': 'Vlasnik',
             'username': 'iva-aktivacija',
             'email': 'iva-aktivacija@example.com',
+            'phone': '064 111 2222',
             'password1': 'Sigurna-lozinka-1',
             'password2': 'Sigurna-lozinka-1',
         })

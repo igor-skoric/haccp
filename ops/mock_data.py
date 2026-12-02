@@ -46,7 +46,7 @@ def alerts(max_c=8.0, stale_minutes=10, alarms_enabled=True):
             'title': 'Temperatura iznad granice',
             'detail': f'Vitrina 2 · Gornja polica — 9.4 °C (max {max_c:.1f} °C)',
             'since': now - timedelta(minutes=18),
-            'action': 'Proveri vrata / prebaci proizvode · unesi korektivnu meru',
+            'action': 'Proveri vrata / prebaci proizvode · evidentiraj reakciju',
             'open': temp_open,
         },
         {

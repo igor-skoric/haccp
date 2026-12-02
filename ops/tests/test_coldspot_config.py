@@ -8,6 +8,7 @@ from django.urls import reverse
 from accounts.models import User
 from ops.models import ColdSpot, ColdSpotThresholdAudit, TemperatureReading
 from ops.temperatures import (
+    create_measurement_position,
     ensure_cold_spots,
     limits_for_spot,
     open_alerts,
@@ -65,11 +66,19 @@ class ColdSpotConfigTests(TestCase):
         )
         cls.spot_b1 = ColdSpot.objects.filter(organization=cls.org_b).order_by('sort_order', 'pk').first()
 
+    def _default_room(self, org=None):
+        org = org or self.org_a
+        return org.rooms.order_by('sort_order', 'pk').first()
+
     def _spot_payload(self, spot, **fields):
         prefix = f's{spot.pk}-'
+        reason = fields.pop('config_change_reason', 'Test izmena konfiguracije')
+        room = fields.pop('room', spot.room_id)
         payload = {
+            'config_change_reason': reason,
             'action': 'save_spot',
             'spot_id': str(spot.pk),
+            f'{prefix}room': str(room),
             f'{prefix}expected_interval_minutes': str(
                 fields.pop('expected_interval_minutes', spot.expected_interval_minutes)
             ),
@@ -119,6 +128,7 @@ class ColdSpotConfigTests(TestCase):
             self.spot_a1,
             temp_min_c=Decimal('-18.0'),
             temp_max_c=Decimal('-15.0'),
+            reason='test',
         )
         update_cold_spot_config(
             self.org_a,
@@ -126,6 +136,7 @@ class ColdSpotConfigTests(TestCase):
             self.spot_a2,
             temp_min_c=Decimal('0.0'),
             temp_max_c=Decimal('4.0'),
+            reason='test',
         )
         self.assertEqual(
             limits_for_spot(self.org_a, self.spot_a1)[:2],
@@ -164,6 +175,7 @@ class ColdSpotConfigTests(TestCase):
                 self.spot_a1,
                 temp_min_c=Decimal('8.0'),
                 temp_max_c=Decimal('2.0'),
+                reason='test',
             )
         self.spot_a1.refresh_from_db()
         self.assertIsNone(self.spot_a1.temp_min_c)
@@ -176,6 +188,7 @@ class ColdSpotConfigTests(TestCase):
                 self.spot_a1,
                 temp_min_c=Decimal('3.0'),
                 temp_max_c=None,
+                reason='test',
             )
 
         with self.assertRaises(IntegrityError):
@@ -193,6 +206,7 @@ class ColdSpotConfigTests(TestCase):
                 self.spot_a1,
                 temp_min_c=Decimal('-2.0'),
                 temp_max_c=Decimal('2.0'),
+                reason='test',
             )
         self.client.force_login(self.staff_a)
         response = self.client.post(
@@ -214,6 +228,7 @@ class ColdSpotConfigTests(TestCase):
             self.spot_a1,
             temp_min_c=Decimal('1.0'),
             temp_max_c=Decimal('5.0'),
+            reason='test',
         )
         self.spot_a1.refresh_from_db()
         self.assertEqual(self.spot_a1.temp_min_c, Decimal('1.0'))
@@ -247,6 +262,7 @@ class ColdSpotConfigTests(TestCase):
                 self.spot_b1,
                 temp_min_c=Decimal('1.0'),
                 temp_max_c=Decimal('3.0'),
+                reason='test',
             )
         with self.assertRaises(PermissionDenied):
             update_cold_spot_config(
@@ -255,6 +271,7 @@ class ColdSpotConfigTests(TestCase):
                 self.spot_b1,
                 temp_min_c=Decimal('1.0'),
                 temp_max_c=Decimal('3.0'),
+                reason='test',
             )
         self.client.force_login(self.owner_a)
         response = self.client.post(
@@ -276,6 +293,7 @@ class ColdSpotConfigTests(TestCase):
             self.spot_a1,
             temp_min_c=Decimal('-5.0'),
             temp_max_c=Decimal('0.0'),
+            reason='test',
         )
         audit = ColdSpotThresholdAudit.objects.get(cold_spot=self.spot_a1)
         self.assertIsNone(audit.old_min_c)
@@ -301,6 +319,7 @@ class ColdSpotConfigTests(TestCase):
             self.spot_a1,
             temp_min_c=Decimal('-4.0'),
             temp_max_c=Decimal('1.0'),
+            reason='test',
         )
         latest = ColdSpotThresholdAudit.objects.filter(cold_spot=self.spot_a1).order_by('-pk').first()
         self.assertEqual(latest.old_min_c, Decimal('-5.0'))
@@ -320,6 +339,7 @@ class ColdSpotConfigTests(TestCase):
             self.spot_a1,
             temp_min_c=Decimal('6.0'),
             temp_max_c=Decimal('10.0'),
+            reason='test',
         )
         reading.refresh_from_db()
         self.assertEqual(reading.min_c, Decimal('2.0'))
@@ -342,6 +362,7 @@ class ColdSpotConfigTests(TestCase):
             alarm_tolerance_minutes=0,
             recovery_good_readings=1,
             missing_reading_threshold_minutes=1,
+            reason='test',
         )
         # Bez današnjih merenja: samo postojeći „Nema današnjeg merenja“, bez IoT offline tipa.
         alerts = open_alerts(self.org_a)
@@ -360,5 +381,142 @@ class ColdSpotConfigTests(TestCase):
         self.assertContains(page, 'csrfmiddlewaretoken')
         self.assertContains(page, 'Merne pozicije')
         self.assertContains(page, self.spot_a1.group_name)
+        self.assertContains(page, f'data-open-modal="edit-spot-{self.spot_a1.pk}"')
         self.assertContains(page, 'Sačuvaj poziciju')
         self.assertContains(page, 'Automatski monitoring')
+        self.assertContains(page, 'Dodaj poziciju')
+        self.assertContains(page, 'Ručni unos')
+        self.assertContains(page, 'Prostorija')
+        self.assertContains(page, 'Istorija promena')
+
+    def test_position_without_device_accepts_manual_reading(self):
+        spot = create_measurement_position(
+            self.org_a,
+            self.owner_a,
+            'Frižider',
+            description='Iza šanka',
+            room=self._default_room(),
+        )
+        self.assertEqual(spot.device_id, '')
+        self.assertFalse(spot.has_device)
+        self.assertFalse(spot.monitoring_enabled)
+        reading = record_temperature(self.org_a, self.staff_a, spot, Decimal('4.0'))
+        self.assertEqual(reading.source, TemperatureReading.Source.MANUAL)
+        self.assertEqual(reading.cold_spot_id, spot.pk)
+
+    def test_position_with_device_id_still_accepts_manual_reading(self):
+        spot = create_measurement_position(
+            self.org_a,
+            self.owner_a,
+            'Vitrina sonda',
+            device_id='SN-100',
+            room=self._default_room(),
+        )
+        self.assertTrue(spot.has_device)
+        self.assertFalse(spot.monitoring_enabled)
+        reading = record_temperature(self.org_a, self.owner_a, spot, Decimal('3.5'))
+        self.assertEqual(reading.source, TemperatureReading.Source.MANUAL)
+
+    def test_duplicate_name_and_device_are_rejected(self):
+        room = self._default_room()
+        create_measurement_position(
+            self.org_a, self.owner_a, 'Frižider', device_id='SN-1', room=room,
+        )
+        with self.assertRaises(ValidationError):
+            create_measurement_position(
+                self.org_a, self.owner_a, 'frižider', room=room,
+            )
+        with self.assertRaises(ValidationError):
+            create_measurement_position(
+                self.org_a, self.owner_a, 'Drugi frižider', device_id='sn-1', room=room,
+            )
+        other = create_measurement_position(
+            self.org_b,
+            self.owner_b,
+            'Frižider',
+            device_id='SN-1',
+            room=self._default_room(self.org_b),
+        )
+        self.assertEqual(other.organization_id, self.org_b.pk)
+
+    def test_staff_cannot_create_position(self):
+        with self.assertRaises(PermissionDenied):
+            create_measurement_position(
+                self.org_a, self.staff_a, 'Špajz', room=self._default_room(),
+            )
+        self.client.force_login(self.staff_a)
+        response = self.client.post(
+            reverse('settings_section', args=['temperatura']),
+            {
+                'action': 'add_spot',
+                'room': str(self._default_room().pk),
+                'name': 'Špajz',
+                'description': '',
+                'device_id': '',
+                'temp_min_c': '2.0',
+                'temp_max_c': '8.0',
+            },
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(ColdSpot.objects.filter(label='Špajz').exists())
+
+    def test_owner_creates_position_from_settings(self):
+        self.client.force_login(self.owner_a)
+        response = self.client.post(
+            reverse('settings_section', args=['temperatura']),
+            {
+                'action': 'add_spot',
+                'room': str(self._default_room().pk),
+                'name': 'Špajz',
+                'description': 'Donja polica magacina',
+                'device_id': '',
+                'temp_min_c': '-18.0',
+                'temp_max_c': '-15.0',
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        spot = ColdSpot.objects.get(organization=self.org_a, label='Špajz')
+        self.assertEqual(spot.description, 'Donja polica magacina')
+        self.assertEqual(spot.device_id, '')
+        self.assertEqual(spot.room_id, self._default_room().pk)
+        self.assertEqual(spot.temp_min_c, Decimal('-18.0'))
+        self.assertEqual(spot.temp_max_c, Decimal('-15.0'))
+        page = self.client.get(reverse('settings_section', args=['temperatura']))
+        self.assertContains(page, 'Špajz')
+        self.assertContains(page, 'Ručni unos')
+
+    def test_add_form_shows_default_limits(self):
+        self.client.force_login(self.owner_a)
+        page = self.client.get(reverse('settings_section', args=['temperatura']))
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, 'Od (°C)')
+        self.assertContains(page, 'Do (°C)')
+        self.assertContains(page, 'Podrazumevano za objekat:')
+        # Edit modal: empty spot limits prefilled with org defaults (2.0 / 8.0)
+        html = page.content.decode()
+        self.assertRegex(
+            html,
+            rf'name="s{self.spot_a1.pk}-temp_min_c"[^>]*value="2\.0"|value="2\.0"[^>]*name="s{self.spot_a1.pk}-temp_min_c"',
+        )
+        self.assertRegex(
+            html,
+            rf'name="s{self.spot_a1.pk}-temp_max_c"[^>]*value="8\.0"|value="8\.0"[^>]*name="s{self.spot_a1.pk}-temp_max_c"',
+        )
+
+    def test_duplicate_name_reopens_modal(self):
+        self.client.force_login(self.owner_a)
+        response = self.client.post(
+            reverse('settings_section', args=['temperatura']),
+            {
+                'action': 'add_spot',
+                'room': str(self.spot_a1.room_id),
+                'name': self.spot_a1.label,
+                'description': '',
+                'device_id': '',
+                'temp_min_c': '2.0',
+                'temp_max_c': '8.0',
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'data-open')
+        self.assertContains(response, 'Već postoji merna pozicija sa tim imenom')

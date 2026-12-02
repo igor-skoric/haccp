@@ -87,13 +87,12 @@ class TodayUxTests(TestCase):
         self.assertContains(home, 'Zadaci danas')
         self.assertContains(home, reverse('tasks'))
 
-        open_page = self.client.get(f"{reverse('receiving_open')}?from=today")
+        open_page = self.client.get(f"{reverse('receiving_open')}?from=today", follow=True)
         self.assertEqual(open_page.status_code, 200)
-        self.assertEqual(open_page.context['back_url'], reverse('today'))
-        self.assertContains(open_page, f'Prijem #{r1.pk}')
-        self.assertContains(open_page, f'Prijem #{r2.pk}')
-        self.assertContains(open_page, f'Prijem #{r3.pk}')
-        self.assertContains(open_page, reverse('receiving_detail', args=[r1.pk]))
+        self.assertEqual(open_page.context['receiving_tab'], 'open')
+        self.assertContains(open_page, f'receiving={r1.pk}')
+        self.assertContains(open_page, f'receiving={r2.pk}')
+        self.assertContains(open_page, f'receiving={r3.pk}')
 
     def test_hygiene_continue_action_without_duplication(self):
         check = HygieneCheck.objects.create(
@@ -154,9 +153,9 @@ class TodayUxTests(TestCase):
         from_tasks = self.client.get(f'{detail}?from=tasks')
         self.assertEqual(from_tasks.context['back_url'], reverse('tasks') + '?tab=active')
         from_history = self.client.get(f'{detail}?from=receiving_list')
-        self.assertEqual(from_history.context['back_url'], reverse('receiving_list'))
+        self.assertEqual(from_history.context['back_url'], reverse('receiving_list') + '?tab=history')
         from_open = self.client.get(f'{detail}?from=receiving_open')
-        self.assertEqual(from_open.context['back_url'], reverse('receiving_open'))
+        self.assertEqual(from_open.context['back_url'], reverse('receiving_list') + '?tab=open')
 
         response = self.client.post(reverse('receiving_create'), {
             'next': 'today',
@@ -165,8 +164,9 @@ class TodayUxTests(TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertIn('from=today', response.url)
 
-        open_from_tasks = self.client.get(f"{reverse('receiving_open')}?from=tasks")
-        self.assertEqual(open_from_tasks.context['back_url'], reverse('tasks') + '?tab=active')
+        open_from_tasks = self.client.get(f"{reverse('receiving_open')}?from=tasks", follow=True)
+        self.assertEqual(open_from_tasks.context['receiving_tab'], 'open')
+        self.assertEqual(open_from_tasks.context['back_url'], reverse('tasks'))
 
     def test_org_isolation_on_board(self):
         with self.at_now():
@@ -178,8 +178,8 @@ class TodayUxTests(TestCase):
         self.assertNotIn(foreign.pk, receipt_ids)
         self.assertEqual(board['counts']['open_receipts'], 1)
 
-        open_page = self.client.get(reverse('receiving_open'))
-        self.assertNotContains(open_page, f'Prijem #{foreign.pk}')
+        open_page = self.client.get(reverse('receiving_list') + '?tab=open')
+        self.assertNotContains(open_page, reverse('receiving_detail', args=[foreign.pk]))
 
     def test_missed_preview_and_not_confirmable(self):
         with self.at_now():
@@ -200,7 +200,7 @@ class TodayUxTests(TestCase):
         with self.at_now():
             home = self.client.get(reverse('today'))
             board = load_task_board(self.org, today=NOW.date())
-        missed = [row for row in board['backlog'] if 'Pregled temperatura' in row['title']]
+        missed = [row for row in board['backlog'] if row.get('code') == 't1']
         self.assertTrue(missed)
         for row in missed:
             self.assertFalse(row['can_confirm'])
@@ -209,9 +209,23 @@ class TodayUxTests(TestCase):
         self.assertEqual(board['backlog_more'], max(0, len(board['backlog']) - 3))
         self.assertGreater(home.context['missed_count'], 0)
         self.assertContains(home, 'Zaostale obaveze')
+        self.assertContains(home, 'bez razloga')
         self.assertContains(home, reverse('tasks') + '?tab=missed')
-        self.assertNotContains(home, 'Nije dostupno za naknadni unos')
+        self.assertNotContains(home, 'Naknadni unos nije dostupan')
         self.assertNotContains(home, reverse('task_done', args=[missed[0]['id']]))
+
+        from ops.missed_tasks import explain_missed_task
+        for row in board['backlog']:
+            explain_missed_task(
+                self.org,
+                self.staff,
+                row['id'],
+                reason='Test — propušteno zbog pauze.',
+            )
+        with self.at_now():
+            cleared = self.client.get(reverse('today'))
+        self.assertEqual(cleared.context['missed_count'], 0)
+        self.assertNotContains(cleared, 'Zaostale obaveze')
 
     def test_tasks_page_sections_without_listing_each_open_receipt(self):
         with self.at_now():
@@ -223,14 +237,18 @@ class TodayUxTests(TestCase):
         self.assertContains(page, 'Završeni')
         self.assertContains(page, 'Propušteni')
         self.assertContains(page, 'tasks-stats')
-        self.assertContains(page, 'Prijem sirovina', count=1)
-        self.assertContains(page, 'Novi prijem')
-        self.assertContains(page, '2 nezavršenih')
+        self.assertContains(page, 'Prijem sirovina')
+        self.assertContains(page, 'tasks-receiving-btn')
+        self.assertContains(page, reverse('receiving_list'))
+        self.assertNotContains(page, 'receiving-panel')
+        self.assertNotContains(page, '2 otvorenih')
+        self.assertNotContains(page, reverse('receiving_create'))
         self.assertNotContains(page, f'Prijem #{r1.pk}')
         self.assertNotContains(page, f'Prijem #{r2.pk}')
         self.assertNotContains(page, 'Brza akcija · Nije dostupno')
         done_tab = self.client.get(reverse('tasks') + '?tab=done')
-        self.assertNotContains(done_tab, 'Novi prijem')
+        self.assertContains(done_tab, reverse('receiving_list'))
+        self.assertNotContains(done_tab, reverse('receiving_create'))
 
     def test_temperature_duty_closes_via_ob10_not_bare_confirm(self):
         ensure_cold_spots(self.org)
@@ -238,10 +256,10 @@ class TodayUxTests(TestCase):
             board = load_task_board(self.org, today=NOW.date())
         temperature = next(
             row for row in board['for_today']
-            if row['title'].startswith('Pregled temperatura')
+            if row.get('code') == 't1'
         )
         self.assertFalse(temperature['can_confirm'])
-        self.assertEqual(temperature['action_label'], 'Unesi temperature')
+        self.assertIn(temperature['action_label'], {'Započni merenje', 'Nastavi merenje'})
         blocked = self.client.post(
             reverse('task_done', args=[temperature['id']]),
             {'next': 'today'},
@@ -307,7 +325,7 @@ class TodayUxTests(TestCase):
         self.assertContains(home, 'Potrebna pažnja')
         self.assertContains(home, 'Svi alerti', count=1)
         self.assertContains(home, reverse('alerts'))
-        self.assertContains(home, '1 pozicija van granice.')
+        self.assertContains(home, 'aktivan alarm')
         self.assertContains(home, 'today-attention today-attention-bad', count=1)
         self.assertNotContains(home, 'alert-card')
         self.assertNotContains(home, '+ još')
@@ -334,7 +352,8 @@ class TodayUxTests(TestCase):
         self.assertIsNone(home.context['attention'])
         self.assertEqual(home.context['temp_status']['tone'], 'ok')
         self.assertEqual(home.context['temp_status']['label'], 'U redu')
-        self.assertContains(home, 'Sve merne pozicije su danas u granicama.')
+        self.assertContains(home, 'Sve merne pozicije su danas u granicama')
+        self.assertContains(home, 'Nema aktivnih alarma')
         self.assertContains(home, 'stat-ok')
         self.assertContains(home, 'is-ok')
         self.assertNotContains(home, 'Potrebna pažnja')
@@ -371,9 +390,9 @@ class TodayUxTests(TestCase):
         self.assertEqual(primary['title'], 'Kvar senzora')
         self.assertEqual(primary['episode_type'], AlarmEpisode.Type.SENSOR_FAULT)
         self.assertNotIn('°C', primary['detail'])
-        self.assertEqual(home.context['temp_status']['tone'], 'warn')
+        self.assertEqual(home.context['temp_status']['tone'], 'bad')
+        self.assertEqual(home.context['temp_status']['label'], 'Aktivan alarm')
         self.assertContains(home, 'Kvar senzora')
-        self.assertContains(home, 'Status nije potvrđen')
         self.assertContains(home, 'Svi alerti')
         self.assertContains(home, f'href="{reverse("alerts")}"')
         self.assertNotContains(home, '?tab=manual')
@@ -417,8 +436,9 @@ class TodayUxTests(TestCase):
         self.assertEqual(detail.context['receipt'].pk, receipt.pk)
         self.assertEqual(detail.context['receipt'].status, GoodsReceipt.Status.OPEN)
         self.assertFalse(detail.context['readonly'])
-        self.assertContains(detail, 'Dodaj stavku')
+        self.assertContains(detail, 'Dodaj sirovinu')
         self.assertContains(detail, 'Završi prijem')
+        self.assertContains(detail, 'name="action" value="complete"')
 
 
 LATE = datetime(2026, 11, 18, 13, 30, tzinfo=BELGRADE)
@@ -481,19 +501,21 @@ class TodayConfirmActionTests(TestCase):
         self.assertEqual(home.status_code, 200)
         self.assertEqual(home.context['duties_count'], 2)
         self.assertEqual(home.context['more_duties'], 1)
-        self.assertEqual(home.context['next_task']['title'], 'Pregled temperatura vitrina')
-        self.assertEqual(home.context['next_task']['action_label'], 'Unesi temperature')
+        self.assertEqual(home.context['next_task']['title'], 'Dnevna kontrola temperatura')
+        self.assertIn(
+            home.context['next_task']['action_label'],
+            {'Započni merenje', 'Nastavi merenje'},
+        )
         self.assertIn('OB-10 · 0/4', home.context['next_task']['meta'])
         self.assertIn('Kasni', home.context['next_task']['meta'])
-        self.assertContains(home, 'Unesi temperature')
-        self.assertContains(home, reverse('temperatures'))
+        self.assertContains(home, 'Nastavi')
         self.assertContains(home, 'Kasni')
         self.assertContains(home, 'Još 1 obaveza')
         temperature = self._occurrence('t1')
         hygiene = self._occurrence('t2')
         done_url = reverse('task_done', args=[temperature.pk])
         self.assertNotContains(home, f'method="post" action="{done_url}"')
-        self.assertContains(tasks, 'Unesi temperature')
+        self.assertContains(tasks, 'Započni merenje')
         hygiene_row = next(
             row for row in home.context['for_today']
             if row['record_key'] == 'hygiene' and not row.get('hygiene_line_code')
@@ -556,5 +578,6 @@ class TodayConfirmActionTests(TestCase):
         self.assertEqual(after.context['next_task']['title'], 'Higijena radnog prostora')
         self.assertIn(reverse('hygiene_today'), after.context['next_task']['href'])
         self.assertNotContains(after, done_url)
-        self.assertNotContains(after, 'Unesi temperature')
+        self.assertEqual(after.context['next_task']['title'], 'Higijena radnog prostora')
         self.assertContains(after, 'Higijena radnog prostora')
+        self.assertNotContains(after, 'data-duty-code="t1"')

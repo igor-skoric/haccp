@@ -21,6 +21,14 @@ import os
 
 from .settings import *  # noqa: F403
 
+# Test client ne sme da ide u HTTPS redirect zbog produkcionog .env
+# (DJANGO_DEBUG=0 / DJANGO_SECURE_SSL_REDIRECT=1).
+DEBUG = True
+SECURE_SSL_REDIRECT = False
+SESSION_COOKIE_SECURE = False
+CSRF_COOKIE_SECURE = False
+SECURE_PROXY_SSL_HEADER = None
+
 _password = os.environ.get('HASAP_PG_TEST_PASSWORD', '').strip()
 if not _password:
     raise RuntimeError(
@@ -36,6 +44,9 @@ DATABASES = {
         'PASSWORD': _password,
         'HOST': os.environ.get('HASAP_PG_TEST_HOST', '127.0.0.1').strip() or '127.0.0.1',
         'PORT': os.environ.get('HASAP_PG_TEST_PORT', '5432').strip() or '5432',
+        # Test niti moraju eksplicitno da zatvore konekciju; persistent
+        # connections bi samo otežale destroy_test_db.
+        'CONN_MAX_AGE': 0,
         'TEST': {
             'NAME': (
                 os.environ.get('HASAP_PG_TEST_DB_NAME', 'test_hasap_pg_concurrency').strip()

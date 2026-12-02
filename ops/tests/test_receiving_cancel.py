@@ -13,6 +13,7 @@ from ops.receiving import (
     complete_goods_receipt,
     create_goods_receipt,
     delete_goods_receipt_line,
+    discard_open_goods_receipt,
     update_goods_receipt_line,
     verify_goods_receipt,
 )
@@ -124,6 +125,23 @@ class ReceivingCancelServiceTests(TestCase):
         self.assertEqual(receipt.task_occurrence.status, TaskOccurrence.Status.CANCELLED)
         self.assertIsNone(receipt.task_occurrence.result)
 
+    def test_discard_deletes_empty_and_cancels_with_lines(self):
+        empty = self.open_receipt()
+        empty_occ = empty.task_occurrence_id
+        outcome, result = discard_open_goods_receipt(self.org, self.staff, empty, when=NOW)
+        self.assertEqual(outcome, 'deleted')
+        self.assertIsNone(result)
+        self.assertFalse(GoodsReceipt.objects.filter(pk=empty.pk).exists())
+        occurrence = TaskOccurrence.objects.get(pk=empty_occ)
+        self.assertEqual(occurrence.status, TaskOccurrence.Status.CANCELLED)
+
+        filled = self.open_receipt()
+        add_goods_receipt_line(self.org, self.staff, filled, **self.line_data())
+        outcome, cancelled = discard_open_goods_receipt(self.org, self.staff, filled, when=NOW)
+        self.assertEqual(outcome, 'cancelled')
+        self.assertEqual(cancelled.status, GoodsReceipt.Status.CANCELLED)
+        self.assertEqual(cancelled.lines.count(), 1)
+
     def test_cannot_cancel_completed_receipt(self):
         receipt = self.open_receipt()
         add_goods_receipt_line(self.org, self.staff, receipt, **self.line_data())
@@ -233,48 +251,48 @@ class ReceivingCancelUiTests(TestCase):
         with patch('ops.task_board.timezone.now', return_value=NOW):
             return create_goods_receipt(self.org, self.staff, received_on=DAY)
 
-    def test_cancel_via_post_with_confirm(self):
+    def test_empty_open_receipt_can_be_deleted_from_ui(self):
         receipt = self.open_receipt()
         detail = reverse('receiving_detail', args=[receipt.pk])
         page = self.client.get(detail)
-        self.assertContains(page, 'Otkaži prijem')
+        self.assertContains(page, 'Obriši prijem')
         self.assertContains(page, 'name="action" value="cancel"')
+        self.assertContains(page, 'data-confirm=')
+        self.assertContains(page, 'Dodaj sirovinu')
 
-        denied = self.client.post(detail, {
+        deleted = self.client.post(detail, {
             'action': 'cancel',
-            'cancellation_reason': 'test',
+            'confirm_cancel': 'on',
+            'from': 'receiving_open',
         })
-        self.assertEqual(denied.status_code, 200)
-        receipt.refresh_from_db()
-        self.assertEqual(receipt.status, GoodsReceipt.Status.OPEN)
+        self.assertEqual(deleted.status_code, 302)
+        self.assertFalse(GoodsReceipt.objects.filter(pk=receipt.pk).exists())
 
+    def test_session_discards_empty_receipt(self):
+        receipt = self.open_receipt()
+        detail = reverse('receiving_detail', args=[receipt.pk])
+        session = self.client.get(
+            reverse('tasks') + f'?tab=active&receiving={receipt.pk}',
+        )
+        self.assertContains(session, 'Obriši prijem')
         response = self.client.post(detail, {
             'action': 'cancel',
             'confirm_cancel': 'on',
-            'cancellation_reason': 'Otvoreno greškom',
-            'from': 'receiving_open',
+            'session': '1',
+            'next': 'tasks',
         })
         self.assertEqual(response.status_code, 302)
-        receipt.refresh_from_db()
-        self.assertEqual(receipt.status, GoodsReceipt.Status.CANCELLED)
-        self.assertEqual(receipt.cancelled_by, self.staff)
-        self.assertEqual(receipt.cancellation_reason, 'Otvoreno greškom')
-
-        locked = self.client.get(detail)
-        self.assertContains(locked, 'Otkazano')
-        self.assertContains(locked, 'Otkazao')
-        self.assertNotContains(locked, 'Završi prijem')
-        self.assertNotContains(locked, 'Dodaj stavku')
-        self.assertContains(locked, 'Istorija')
+        self.assertNotIn('receiving=', response.url)
+        self.assertFalse(GoodsReceipt.objects.filter(pk=receipt.pk).exists())
 
     def test_history_shows_cancelled_open_list_does_not(self):
         receipt = self.open_receipt()
         cancel_goods_receipt(self.org, self.staff, receipt, reason='ui', when=NOW)
-        listing = self.client.get(reverse('receiving_list'))
+        listing = self.client.get(reverse('receiving_list') + '?tab=history')
         self.assertContains(listing, 'Otkazano')
         self.assertContains(listing, reverse('receiving_detail', args=[receipt.pk]))
-        open_page = self.client.get(reverse('receiving_open'))
-        self.assertNotContains(open_page, f'Prijem #{receipt.pk}')
+        open_page = self.client.get(reverse('receiving_list') + '?tab=open')
+        self.assertNotContains(open_page, reverse('receiving_detail', args=[receipt.pk]))
 
         with patch('ops.task_board.timezone.now', return_value=NOW):
             home = self.client.get(reverse('today'))
@@ -332,6 +350,5 @@ class ReceivingCancelUiTests(TestCase):
             {'action': 'cancel', 'confirm_cancel': 'on', 'cancellation_reason': 'admin'},
         )
         self.assertEqual(ok.status_code, 302)
-        receipt.refresh_from_db()
-        self.assertEqual(receipt.status, GoodsReceipt.Status.CANCELLED)
-        self.assertEqual(receipt.cancelled_by, admin)
+        # Prazan otvoren prijem se hard-briše.
+        self.assertFalse(GoodsReceipt.objects.filter(pk=receipt.pk).exists())

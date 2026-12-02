@@ -13,7 +13,7 @@
   <span>{{ alert.detail }}</span>
   <span class="alert-time">{{ alert.since|date:"d.m. H:i" }}</span>
   <span class="episode-flags">
-    {% if alert.has_reaction %}Reakcija{% else %}Bez reakcije{% endif %}
+    {% if alert.has_reaction %}Reakcija evidentirana{% else %}Bez reakcije{% endif %}
     ·
     {% if alert.phase == 'recovered' %}Temperatura u granicama{% elif alert.phase == 'awaiting_verification' %}Čeka novo merenje{% else %}Temperatura van granica{% endif %}
   </span>
@@ -24,8 +24,8 @@
       {% csrf_token %}
       <input type="hidden" name="next" value="alerts">
       <div class="form-row">
-        <label for="id_corrective_{{ alert.reading_id }}">Reakcija / korektivna mera</label>
-        <textarea class="input" name="corrective_action" id="id_corrective_{{ alert.reading_id }}" rows="2" required placeholder="Šta je urađeno? Novo merenje potvrđuje oporavak."></textarea>
+        <label for="id_corrective_{{ alert.reading_id }}">Reakcija</label>
+        <textarea class="input" name="corrective_action" id="id_corrective_{{ alert.reading_id }}" rows="2" required placeholder="Šta je urađeno? Reakcija ne zatvara alarm — potrebno je novo merenje u granicama."></textarea>
       </div>
       <button type="submit" class="button">Sačuvaj reakciju</button>
     </form>

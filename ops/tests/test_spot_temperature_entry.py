@@ -1,5 +1,6 @@
 """Ručni OB-10 unos na detalju merne pozicije."""
 
+from contextlib import contextmanager
 from datetime import datetime
 from decimal import Decimal
 from unittest.mock import patch
@@ -78,8 +79,14 @@ class SpotTemperatureEntryTests(TestCase):
         q = '&'.join(f'{key}={value}' for key, value in params.items())
         return f'{url}?{q}'
 
+    @contextmanager
     def at_now(self):
-        return patch('ops.temperatures.timezone.now', return_value=NOW)
+        with (
+            patch('ops.temperatures.timezone.now', return_value=NOW),
+            patch('ops.temperature_board.timezone.now', return_value=NOW),
+            patch('ops.measurement_series.timezone.now', return_value=NOW),
+        ):
+            yield
 
     def test_list_links_to_detail(self):
         page = self.client.get(reverse('temperatures'))
@@ -87,19 +94,30 @@ class SpotTemperatureEntryTests(TestCase):
         self.assertContains(page, history)
         self.assertContains(page, f'class="temps-spot temp-')
         self.assertNotContains(page, 'Detalji i istorija')
-        self.assertContains(page, 'id="rucni-unos"')
+        self.assertNotContains(page, 'id="rucni-unos"')
+        self.assertNotContains(page, 'Ručna evidencija')
 
     def test_open_detail_and_add_without_dropdown(self):
         page = self.client.get(self.detail_url())
         self.assertEqual(page.status_code, 200)
         self.assertContains(page, str(self.spot))
-        self.assertContains(page, '+ Dodaj novo merenje')
+        self.assertContains(page, 'Unesi merenje')
         self.assertContains(page, 'id="novo-merenje"')
+        self.assertContains(page, 'spot-entry-modal')
+        self.assertContains(page, 'spot-status-card')
+        self.assertContains(page, 'spot-detail-icon')
+        self.assertContains(page, 'Istorija merenja')
+        self.assertContains(page, 'spot-history-icon')
+        self.assertContains(page, 'Novo merenje')
+        self.assertNotContains(page, 'Ručni unos')
         self.assertNotContains(page, 'name="cold_spot"')
         self.assertContains(page, 'name="value_c"')
         self.assertContains(page, 'name="manual_context"')
         self.assertEqual(page.context['back_url'], reverse('temperatures'))
         self.assertTrue(page.context['can_add_reading'])
+        self.assertFalse(page.context['manual_form_open'])
+        self.assertNotContains(page, 'data-open>', html=False)
+        self.assertNotContains(page, 'data-open ', html=False)
 
         with self.at_now():
             saved = self.client.post(self.detail_url(), {
@@ -113,9 +131,10 @@ class SpotTemperatureEntryTests(TestCase):
         self.assertEqual(reading.value_c, Decimal('5.0'))
         self.assertEqual(reading.cold_spot_id, self.spot.pk)
 
-        after = self.client.get(self.detail_url())
+        with self.at_now():
+            after = self.client.get(self.detail_url())
         self.assertContains(after, '5,0')
-        self.assertContains(after, 'Normalno')
+        self.assertContains(after, 'U granicama')
         self.assertContains(after, 'period=24h')
         self.assertContains(after, 'period=7d')
         self.assertContains(after, 'period=30d')
@@ -157,7 +176,9 @@ class SpotTemperatureEntryTests(TestCase):
         })
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.context['manual_form_open'])
-        self.assertContains(response, 'id="novo-merenje" open', html=False)
+        self.assertContains(response, 'id="novo-merenje"')
+        self.assertContains(response, 'data-open')
+        self.assertContains(response, 'spot-entry-modal')
         self.assertFalse(TemperatureReading.objects.filter(organization=self.org).exists())
 
     def test_out_of_range_and_t1_completion(self):

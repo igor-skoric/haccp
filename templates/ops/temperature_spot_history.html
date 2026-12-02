@@ -6,102 +6,192 @@
 {% block content %}
 <section class="section">
   <div class="wrap board-page temps-spot-detail">
-    <header class="temps-spot-hero">
-      <div class="temps-spot-hero-copy">
-        <h1>{{ spot }}</h1>
-        <p class="temps-spot-hero-sub">{{ parameter_label }} · {{ unit }}</p>
+    <header class="spot-detail-hero">
+      <div class="spot-detail-title-row">
+        <span class="spot-detail-icon" aria-hidden="true">
+          {% include 'partials/icon.html' with name='thermometer' css='spot-detail-icon-svg' %}
+        </span>
+        <div class="spot-detail-heading">
+          <h1 class="spot-detail-title">{{ spot }}</h1>
+          <p class="spot-detail-sub">{{ parameter_label }} · {{ unit }}</p>
+        </div>
       </div>
-      {% if spot_card and parameter == 'temperature' %}
-        <span class="temps-spot-status temp-{{ spot_card.status }}">{{ spot_card.status_label }}</span>
-      {% elif parameter != 'temperature' %}
-        <span class="temps-spot-status">{{ parameter_label }}</span>
-      {% endif %}
     </header>
 
     {% if spot_card %}
-      <div class="temps-spot-latest">
-        {% if spot_card.value_label %}
-          <strong class="temps-spot-latest-value">{{ spot_card.value_label }}<small>{{ spot_card.unit }}</small></strong>
+      <article class="spot-status-card temp-{{ spot_card.status }}">
+        {% if spot_card.status == 'ok' %}
+          <span class="spot-status-chip is-ok">
+            {% include 'partials/icon.html' with name='info' css='spot-status-chip-icon' %}
+            U granicama
+          </span>
+        {% elif spot_card.status == 'alarm' or spot_card.status == 'out_of_range' %}
+          <span class="spot-status-chip is-bad">
+            {% include 'partials/icon.html' with name='info' css='spot-status-chip-icon' %}
+            {{ spot_card.status_label }}
+          </span>
         {% else %}
-          <strong class="temps-spot-latest-value is-empty">—</strong>
+          <span class="spot-status-chip is-warn">
+            {% include 'partials/icon.html' with name='info' css='spot-status-chip-icon' %}
+            {{ spot_card.status_label }}
+          </span>
         {% endif %}
-        <div class="temps-spot-latest-meta">
-          <span class="temps-spot-range">{{ spot_card.range_label }}</span>
-          {% if spot_card.measured_at %}
-            <span>{{ spot_card.source_label }} · {{ spot_card.measured_at|date:"d.m.Y. H:i" }}</span>
-          {% else %}
-            <span>{{ spot_card.status_label }}</span>
-          {% endif %}
-        </div>
-      </div>
+
+        <dl class="spot-status-grid">
+          <div class="spot-status-item">
+            <span class="spot-status-glyph" aria-hidden="true">
+              {% include 'partials/icon.html' with name='thermometer' css='spot-status-glyph-svg' %}
+            </span>
+            <div class="spot-status-copy">
+              <dt>Dozvoljeno</dt>
+              <dd class="spot-status-range">{{ spot_card.range_label }}</dd>
+            </div>
+          </div>
+          <div class="spot-status-item is-current">
+            <span class="spot-status-glyph" aria-hidden="true">
+              {% include 'partials/icon.html' with name='chart-line' css='spot-status-glyph-svg' %}
+            </span>
+            <div class="spot-status-copy">
+              <dt>Poslednje</dt>
+              <dd>
+                {% if spot_card.value_label %}
+                  <strong class="spot-status-value">{{ spot_card.value_label }}<small>{{ spot_card.unit }}</small></strong>
+                {% else %}
+                  <span class="spot-status-value is-empty">—</span>
+                {% endif %}
+              </dd>
+            </div>
+          </div>
+        </dl>
+        {% if spot_card.value_label and spot_card.measured_at %}
+          <p class="spot-status-when">
+            {{ spot_card.measured_at|date:"d.m.Y." }} · {{ spot_card.measured_at|date:"H:i" }}
+            {% if spot_card.source_label %}
+              · {{ spot_card.source_label }}
+            {% endif %}
+          </p>
+        {% endif %}
+      </article>
     {% endif %}
 
     {% if can_add_reading and form %}
-      <details class="temps-manual temps-spot-manual" id="novo-merenje"{% if manual_form_open %} open{% endif %}>
-        <summary class="temps-manual-summary">
-          <span class="temps-manual-copy">
-            <strong>Ručni unos</strong>
-            <span>{{ spot.group_name }} · {{ spot.label }}</span>
-          </span>
-          <span class="temps-manual-cta">+ Dodaj novo merenje</span>
-        </summary>
-        <form
-          method="post"
-          class="stack-form temps-manual-form"
-          action="{% url 'temperature_spot_history' spot.pk %}?period={{ period }}&parameter={{ parameter }}"
-          novalidate
-        >
-          {% csrf_token %}
-          {% for field in form %}
-            <div class="form-row{% if field.name == 'value_c' %} form-row-half{% endif %}">
-              <label for="{{ field.id_for_label }}">{{ field.label }}</label>
-              {{ field }}
-              {% if field.help_text %}<p class="muted-inline">{{ field.help_text }}</p>{% endif %}
-              {{ field.errors }}
+      <dialog
+        class="modal sheet-modal spot-entry-modal"
+        id="novo-merenje"
+        {% if manual_form_open %}data-open{% endif %}
+        aria-labelledby="spot-entry-title"
+      >
+        <div class="modal-card sheet-modal-card spot-entry-card">
+          <header class="modal-head spot-entry-head">
+            <span class="spot-detail-icon" aria-hidden="true">
+              {% include 'partials/icon.html' with name='thermometer' css='spot-detail-icon-svg' %}
+            </span>
+            <div class="spot-entry-head-copy">
+              <h2 id="spot-entry-title">Novo merenje</h2>
+              <p class="lede">{{ spot }}</p>
             </div>
-          {% endfor %}
-          <button class="button settings-save" type="submit">Sačuvaj merenje</button>
-        </form>
-      </details>
+          </header>
+
+          <form
+            method="post"
+            class="modal-form stack-form spot-entry-form"
+            action="{% url 'temperature_spot_history' spot.pk %}?period={{ period }}&parameter={{ parameter }}{% if from_key %}&from={{ from_key }}{% endif %}{% if prefer_backup %}&rezerva=1{% endif %}"
+            novalidate
+          >
+            {% csrf_token %}
+            <div class="modal-body stack-form">
+              {% if prefer_backup %}
+                <p class="muted-inline spot-entry-note">
+                  Rezervni ručni unos za dnevnu kontrolu — izaberi kontekst kvara senzora, napajanja ili komunikacije.
+                  Ovo ne zatvara aktivan alarm i ne menja režim obaveze.
+                </p>
+              {% endif %}
+              {% for field in form %}
+                <div class="form-row">
+                  <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                  {{ field }}
+                  {% if field.help_text %}<p class="muted-inline">{{ field.help_text }}</p>{% endif %}
+                  {{ field.errors }}
+                </div>
+              {% endfor %}
+            </div>
+            <div class="modal-actions spot-entry-actions">
+              <button class="button" type="submit">Sačuvaj merenje</button>
+              <button class="button button-ghost" type="button" data-close-modal>Otkaži</button>
+            </div>
+          </form>
+        </div>
+      </dialog>
     {% elif parameter == 'temperature' and not spot.is_active %}
       <p class="muted-inline temps-spot-inactive">Pozicija nije aktivna — novi unos nije dostupan.</p>
     {% endif %}
 
     {% if show_humidity_tab %}
       <nav class="filter-tabs temps-tabs tabs-cols-2" aria-label="Filter parametra">
-        <a class="filter-tab temps-tab{% if parameter == 'temperature' %} is-on{% endif %}" href="?period={{ period }}&parameter=temperature">Temperatura</a>
+        <a class="filter-tab temps-tab{% if parameter == 'temperature' %} is-on{% endif %}" href="?period={{ period }}&parameter=temperature{% if manual_form_open %}&unos=1{% endif %}">Temperatura</a>
         <a class="filter-tab temps-tab{% if parameter == 'humidity' %} is-on{% endif %}" href="?period={{ period }}&parameter=humidity">Vlažnost</a>
       </nav>
     {% endif %}
 
-    <div class="period-tabs" role="navigation" aria-label="Period">
-      <a class="button{% if period != '24h' %} button-ghost{% endif %}" href="?period=24h&parameter={{ parameter }}">24h</a>
-      <a class="button{% if period != '7d' %} button-ghost{% endif %}" href="?period=7d&parameter={{ parameter }}">7 dana</a>
-      <a class="button{% if period != '30d' %} button-ghost{% endif %}" href="?period=30d&parameter={{ parameter }}">30 dana</a>
-    </div>
-
-    {% if chart_json %}
-      <div class="chart-panel">
-        <canvas id="temp-history-chart" aria-label="Grafikon merenja"></canvas>
+    <section class="spot-history-card" aria-labelledby="spot-history-title">
+      <div class="spot-history-head">
+        <div class="spot-history-title-row">
+          <span class="spot-history-icon" aria-hidden="true">
+            {% include 'partials/icon.html' with name='chart-line' css='spot-history-icon-svg' %}
+          </span>
+          <h2 id="spot-history-title">Istorija merenja</h2>
+        </div>
+        {% if chart_point_count %}
+          <span class="muted-inline spot-history-count">{{ chart_point_count }}</span>
+        {% endif %}
       </div>
-      <script type="application/json" id="temp-history-data">{{ chart_json|safe }}</script>
-      {% if chart_sources %}
-        <ul class="chart-source-note">
-          {% if chart_sources.manual %}<li>Ručno: {{ chart_sources.manual }}</li>{% endif %}
-          {% if chart_sources.simulation %}<li>Simulacija: {{ chart_sources.simulation }} (nije IoT)</li>{% endif %}
-          {% if chart_sources.observation %}<li>Očitavanja: {{ chart_sources.observation }}</li>{% endif %}
-        </ul>
+
+      <div class="spot-period-tabs" role="navigation" aria-label="Period istorije">
+        <a class="spot-period-tab{% if period == '24h' %} is-on{% endif %}" href="?period=24h&parameter={{ parameter }}{% if manual_form_open %}&unos=1{% endif %}">24h</a>
+        <a class="spot-period-tab{% if period == '7d' %} is-on{% endif %}" href="?period=7d&parameter={{ parameter }}{% if manual_form_open %}&unos=1{% endif %}">7 dana</a>
+        <a class="spot-period-tab{% if period == '30d' %} is-on{% endif %}" href="?period=30d&parameter={{ parameter }}{% if manual_form_open %}&unos=1{% endif %}">30 dana</a>
+      </div>
+
+      {% if chart_json %}
+        <div class="chart-panel spot-history-chart">
+          <canvas id="temp-history-chart" aria-label="Grafikon merenja"></canvas>
+        </div>
+        <script type="application/json" id="temp-history-data">{{ chart_json|safe }}</script>
+        {% if chart_sources %}
+          <ul class="chart-source-note">
+            {% if chart_sources.manual %}<li>Ručno: {{ chart_sources.manual }}</li>{% endif %}
+            {% if chart_sources.simulation %}<li>Simulacija: {{ chart_sources.simulation }} (nije IoT)</li>{% endif %}
+            {% if chart_sources.observation %}<li>Očitavanja: {{ chart_sources.observation }}</li>{% endif %}
+          </ul>
+        {% endif %}
+      {% else %}
+        {% if has_any_readings %}
+          {% include 'partials/_empty_state.html' with icon='thermometer' title='Nema merenja u izabranom periodu' description='Probaj drugi period ili unesi novo merenje.' class='spot-history-empty' %}
+        {% else %}
+          {% include 'partials/_empty_state.html' with icon='thermometer' title='Nema merenja u izabranom periodu' description='Unesi prvo merenje da bi ovde video istoriju.' class='spot-history-empty' %}
+        {% endif %}
       {% endif %}
-    {% else %}
-      <p class="lede">Nema merenja u izabranom periodu.</p>
-    {% endif %}
+    </section>
   </div>
 </section>
+
+{% if can_add_reading and form %}
+  <div class="page-cta-bar">
+    <button
+      class="button page-cta-btn"
+      type="button"
+      data-open-modal="novo-merenje"
+    >
+      {% include 'partials/icon.html' with name='plus' css='btn-icon' %}
+      Unesi merenje
+    </button>
+  </div>
+{% endif %}
 {% endblock %}
 
 {% block scripts %}
   {% if chart_json %}
     <script src="{% static 'js/chart.umd.min.js' %}"></script>
-    <script src="{% static 'js/temp-chart.js' %}?v=2"></script>
+    <script src="{% static 'js/temp-chart.js' %}?v=3"></script>
   {% endif %}
 {% endblock %}

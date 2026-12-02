@@ -22,7 +22,9 @@ from ops.models import (
     CorrectiveAction,
     CorrectiveActionEvent,
     GoodsReceipt,
+    GoodsReceiptLine,
     HygieneCheck,
+    TaskOccurrence,
     TemperatureReading,
 )
 from organizations.models import Organization
@@ -221,6 +223,63 @@ def create_draft_manual(
     )
 
 
+def alarm_episode_default_description(episode: AlarmEpisode) -> str:
+    """Opis neusaglašenosti iz epizode — bez uzroka, mere ili odgovornog lica."""
+    from ops.alarm_episodes import parameter_unit
+
+    episode = (
+        AlarmEpisode.objects.select_related('cold_spot__room')
+        .filter(pk=_pk(episode))
+        .first()
+    )
+    if episode is None:
+        raise ValidationError({'alarm_episode': 'Alarmna epizoda nije pronađena.'})
+
+    parts = [str(episode.cold_spot)]
+    room = getattr(episode.cold_spot, 'room', None)
+    if room is not None:
+        parts.append(f'prostorija {room}')
+    source_label = (
+        'Ručno OB-10'
+        if episode.source == AlarmEpisode.Source.MANUAL
+        else 'Automatski senzor'
+    )
+    parts.append(source_label)
+    parts.append(episode.get_type_display())
+    when = episode.triggered_at or episode.started_at
+    if when is not None:
+        parts.append(
+            f'uočeno {timezone.localtime(when).strftime("%d.%m.%Y. %H:%M")}'
+        )
+    unit = parameter_unit(episode.parameter)
+    if episode.last_value_c is not None:
+        parts.append(f'vrednost {episode.last_value_c} {unit}'.strip())
+    parts.append(
+        f'granice {episode.snapshot_min_c}–{episode.snapshot_max_c} {unit}'.strip()
+    )
+    return ' · '.join(parts)
+
+
+def active_corrective_for_alarm_episode(organization, episode):
+    """Aktivan OB-01 za epizodu, ili None."""
+    return _find_active(
+        organization,
+        source_type=CorrectiveAction.SourceType.ALARM_EPISODE,
+        alarm_episode=_pk(episode),
+    )
+
+
+def corrective_actions_for_alarm_episode(organization, episode):
+    """Sve OB-01 mere vezane za epizodu (aktivne + zatvorene), novije prvo."""
+    return list(
+        CorrectiveAction.objects.filter(
+            organization=organization,
+            alarm_episode_id=_pk(episode),
+        )
+        .order_by('-detected_at', '-pk')
+    )
+
+
 def create_draft_from_alarm_episode(
     organization,
     user,
@@ -233,7 +292,10 @@ def create_draft_from_alarm_episode(
 ):
     """Idempotentno: aktivan OB-01 za epizodu se vraća bez novog zapisa."""
     _require_operate(user, organization)
-    episode = AlarmEpisode.objects.get(pk=_pk(episode))
+    episode = (
+        AlarmEpisode.objects.select_related('cold_spot__room')
+        .get(pk=_pk(episode))
+    )
     if episode.organization_id != organization.pk:
         raise ValidationError({'alarm_episode': 'Alarmna epizoda mora pripadati objektu.'})
 
@@ -246,8 +308,7 @@ def create_draft_from_alarm_episode(
         return existing
 
     description = (nonconformity_description or '').strip() or (
-        f'{episode.cold_spot} · {episode.get_type_display()} · '
-        f'početak {timezone.localtime(episode.started_at).strftime("%d.%m.%Y. %H:%M")}'
+        alarm_episode_default_description(episode)
     )
     return _create_draft(
         organization,
@@ -301,6 +362,53 @@ def create_draft_from_temperature_reading(
     )
 
 
+def active_corrective_for_goods_receipt(organization, receipt):
+    """Aktivan OB-01 za prijem, ili None."""
+    return _find_active(
+        organization,
+        source_type=CorrectiveAction.SourceType.GOODS_RECEIPT,
+        goods_receipt=_pk(receipt),
+    )
+
+
+def corrective_actions_for_goods_receipt(organization, receipt):
+    """Sve OB-01 mere vezane za prijem (aktivne + zatvorene), novije prvo."""
+    return list(
+        CorrectiveAction.objects.filter(
+            organization=organization,
+            goods_receipt_id=_pk(receipt),
+        )
+        .order_by('-detected_at', '-pk')
+    )
+
+
+def goods_receipt_default_description(receipt: GoodsReceipt) -> str:
+    """Opis nepravilnosti samo iz evidentiranih failed stavki / napomena."""
+    failed_parts = []
+    for line in receipt.lines.all():
+        checks = []
+        if line.visual_check == GoodsReceiptLine.Check.NOT_OK:
+            checks.append('vizuelna kontrola neispravna')
+        if line.product_safety == GoodsReceiptLine.Check.NOT_OK:
+            checks.append('bezbednost proizvoda neispravna')
+        if not checks:
+            continue
+        name = (line.raw_material or '').strip() or 'Stavka'
+        lot = (line.lot_number or '').strip()
+        label = f'{name} (LOT {lot})' if lot else name
+        part = f'{label}: {", ".join(checks)}'
+        note = (line.note or '').strip()
+        if note:
+            part = f'{part} — {note}'
+        failed_parts.append(part)
+    if failed_parts:
+        return (
+            f'OB-15 prijem {receipt.received_on} · '
+            + '; '.join(failed_parts)
+        )
+    return f'OB-15 prijem {receipt.received_on} · kontrola nije uspela'
+
+
 def create_draft_from_goods_receipt(
     organization,
     user,
@@ -312,9 +420,21 @@ def create_draft_from_goods_receipt(
     **extra,
 ):
     _require_operate(user, organization)
-    receipt = GoodsReceipt.objects.get(pk=_pk(receipt))
+    receipt = (
+        GoodsReceipt.objects
+        .prefetch_related('lines')
+        .get(pk=_pk(receipt))
+    )
     if receipt.organization_id != organization.pk:
         raise ValidationError({'goods_receipt': 'Prijem mora pripadati objektu.'})
+    if receipt.status != GoodsReceipt.Status.DONE:
+        raise ValidationError(
+            {'goods_receipt': 'OB-01 se kreira samo iz završenog prijema.'},
+        )
+    if receipt.control_result() != TaskOccurrence.Result.FAILED:
+        raise ValidationError(
+            {'goods_receipt': 'OB-01 iz prijema zahteva neispravan rezultat kontrole.'},
+        )
 
     existing = _find_active(
         organization,
@@ -325,7 +445,7 @@ def create_draft_from_goods_receipt(
         return existing
 
     description = (nonconformity_description or '').strip() or (
-        f'OB-15 prijem {receipt.received_on} · kontrola nije uspela'
+        goods_receipt_default_description(receipt)
     )
     return _create_draft(
         organization,

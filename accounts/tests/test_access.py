@@ -104,6 +104,42 @@ class AccessTests(TestCase):
         self.client.force_login(self.owner_a)
         response = self.client.get(reverse('settings'))
         self.assertContains(response, 'Konfiguracija')
+        self.assertContains(response, 'Nalog')
+        self.assertContains(response, reverse('account'))
+
+    def test_account_page_shows_role_and_current_user(self):
+        self.client.force_login(self.staff_a)
+        page = self.client.get(reverse('account'))
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, 'Mila Radnik')
+        self.assertContains(page, 'Zaposleni')
+        self.assertContains(page, 'Osnovni podaci')
+        self.assertContains(page, 'data-open-modal="edit-profile"')
+        self.assertContains(page, 'Sačuvaj profil')
+        self.assertContains(page, 'MR')
+        self.assertContains(page, 'id="edit-profile"')
+        self.assertContains(page, 'profile-heading')
+
+        self.client.force_login(self.owner_a)
+        owner_page = self.client.get(reverse('account'))
+        self.assertContains(owner_page, 'Vlasnik')
+        self.assertContains(owner_page, 'Vlasnik / podešavanje')
+
+    def test_user_can_edit_own_profile(self):
+        self.client.force_login(self.staff_a)
+        response = self.client.post(reverse('account'), {
+            'first_name': 'Mila',
+            'last_name': 'Novak',
+            'email': 'mila@example.com',
+            'phone': '+381641112233',
+        })
+        self.assertEqual(response.status_code, 302)
+        self.staff_a.refresh_from_db()
+        self.assertEqual(self.staff_a.last_name, 'Novak')
+        self.assertEqual(self.staff_a.email, 'mila@example.com')
+        self.assertEqual(self.staff_a.phone, '+381641112233')
+        page = self.client.get(reverse('account'))
+        self.assertContains(page, 'Mila Novak')
 
     def test_staff_cannot_read_or_post_configuration(self):
         self.client.force_login(self.staff_a)

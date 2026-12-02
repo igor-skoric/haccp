@@ -145,6 +145,40 @@ def complete_goods_receipt(organization, user, receipt, *, when=None):
         return locked
 
 
+def discard_open_goods_receipt(organization, user, receipt, *, reason='', when=None):
+    """Ukloni otvoren prijem.
+
+    Bez stavki: hard delete (prazan unos greškom).
+    Sa stavkama: otkaži i ostavi u istoriji.
+    Vraća ('deleted', None) ili ('cancelled', receipt).
+    """
+    _require_operate(user, organization)
+    receipt_id = receipt.pk if hasattr(receipt, 'pk') else receipt
+    with transaction.atomic():
+        locked = _lock_receipt(receipt_id, organization)
+        if locked.status != GoodsReceipt.Status.OPEN:
+            raise ValidationError('Samo otvoren prijem se može obrisati.')
+        if locked.lines.exists():
+            cancelled = cancel_goods_receipt(
+                organization, user, locked, reason=reason, when=when,
+            )
+            return 'cancelled', cancelled
+
+        occurrence_id = locked.task_occurrence_id
+        GoodsReceipt.objects.filter(pk=locked.pk).update(task_occurrence_id=None)
+        locked.task_occurrence_id = None
+        locked.delete()
+        if occurrence_id is not None:
+            occurrence = _lock_occurrence(occurrence_id, organization)
+            if occurrence.status != TaskOccurrence.Status.CANCELLED:
+                occurrence.status = TaskOccurrence.Status.CANCELLED
+                occurrence.done_by = None
+                occurrence.done_at = None
+                occurrence.result = None
+                occurrence.save()
+        return 'deleted', None
+
+
 def cancel_goods_receipt(organization, user, receipt, *, reason='', when=None):
     """Otkaži otvoren prijem. Ne briše zapis i ne računa se kao izvršen zadatak."""
     _require_operate(user, organization)
@@ -210,6 +244,8 @@ def verify_goods_receipt(organization, user, receipt, *, verifier_role, when=Non
 def _require_operate(user, organization):
     if organization is None or not can_operate(user, organization):
         raise PermissionDenied('Nemaš pravo rada na ovom objektu.')
+    from organizations.archiving import assert_organization_operational
+    assert_organization_operational(organization)
 
 
 def active_receiving_task(organization, on_date=None):

@@ -146,7 +146,11 @@ class HygieneLine(models.Model):
 
 
 class TaskDefinition(models.Model):
-    """Globalni katalog obaveze. Prazna lista delatnosti važi za sve delatnosti."""
+    """Katalog obaveze.
+
+    Bez organization = globalni katalog platforme.
+    Sa organization = prilagođeni zadatak jednog objekta.
+    """
 
     class Kind(models.TextChoices):
         CONFIRM = 'confirm', 'Potvrda'
@@ -159,7 +163,12 @@ class TaskDefinition(models.Model):
         MONTHLY = 'monthly', 'Mesečno'
         EVENT = 'event', 'Događaj'
 
-    code = models.SlugField('šifra', max_length=40, unique=True)
+    class NotePolicy(models.TextChoices):
+        NONE = 'none', 'Bez napomene'
+        OPTIONAL = 'optional', 'Napomena opciona'
+        REQUIRED = 'required', 'Napomena obavezna'
+
+    code = models.SlugField('šifra', max_length=64)
     title = models.CharField('naziv', max_length=200)
     kind = models.CharField('vrsta', max_length=16, choices=Kind.choices)
     cadence = models.CharField('ritam', max_length=16, choices=Cadence.choices)
@@ -176,6 +185,29 @@ class TaskDefinition(models.Model):
         help_text='Od 1 do 28. Samo za mesečni ritam.',
     )
     due_time = models.TimeField('rok u toku dana', null=True, blank=True)
+    appear_time = models.TimeField(
+        'vreme pojavljivanja',
+        null=True,
+        blank=True,
+        help_text=(
+            'Kad se zadatak prvi put nudi zaposlenima (isti dan kao rok). '
+            'Prazno = dostupan od početka perioda (dosadašnje ponašanje).'
+        ),
+    )
+    organization = models.ForeignKey(
+        'organizations.Organization',
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name='custom_task_definitions',
+        help_text='Prazno za globalni katalog. Popunjeno = prilagođeni zadatak objekta.',
+    )
+    note_policy = models.CharField(
+        'napomena pri izvršenju',
+        max_length=16,
+        choices=NotePolicy.choices,
+        default=NotePolicy.NONE,
+    )
     document = models.ForeignKey(
         'documents.DocumentTemplate',
         null=True,
@@ -209,6 +241,16 @@ class TaskDefinition(models.Model):
         verbose_name = 'definicija zadatka'
         verbose_name_plural = 'definicije zadataka'
         constraints = [
+            models.UniqueConstraint(
+                fields=['code'],
+                condition=models.Q(organization__isnull=True),
+                name='uniq_global_taskdef_code',
+            ),
+            models.UniqueConstraint(
+                fields=['organization', 'code'],
+                condition=models.Q(organization__isnull=False),
+                name='uniq_org_taskdef_code',
+            ),
             models.CheckConstraint(
                 name='taskdef_weekday_range',
                 condition=models.Q(weekday__isnull=True) | models.Q(weekday__gte=0, weekday__lte=6),
@@ -236,13 +278,26 @@ class TaskDefinition(models.Model):
     def __str__(self):
         return self.title
 
+    @property
+    def is_custom(self):
+        return self.organization_id is not None
+
     def applies_to_industry(self, industry):
+        if self.organization_id is not None:
+            return True
         if industry is None or not self.industries.exists():
             return True
         return self.industries.filter(pk=industry.pk).exists()
 
     def clean(self):
         super().clean()
+        if self.organization_id is not None:
+            if self.kind != self.Kind.CONFIRM:
+                raise ValidationError({'kind': 'Prilagođeni zadatak mora biti potvrda.'})
+            if self.record_key or self.auto_key or self.hygiene_line_code:
+                raise ValidationError('Prilagođeni zadatak nema evidencioni ili automatski ključ.')
+            if self.document_id:
+                raise ValidationError({'document': 'Prilagođeni zadatak nije vezan za obrazac.'})
         if self.kind == self.Kind.AUTO and not self.auto_key:
             raise ValidationError({'auto_key': 'Automatski zadatak mora imati ključ provere.'})
         if self.kind == self.Kind.RECORD and not self.record_key:
@@ -251,11 +306,67 @@ class TaskDefinition(models.Model):
             raise ValidationError({
                 'hygiene_line_code': 'Šifra stavke važi samo za evidenciju higijene.',
             })
+        if (
+            self.appear_time is not None
+            and self.due_time is not None
+            and self.appear_time > self.due_time
+        ):
+            raise ValidationError({
+                'appear_time': 'Vreme pojavljivanja ne sme biti posle roka izvršavanja.',
+            })
 
     def save(self, *args, **kwargs):
         if not kwargs.get('raw'):
             self.full_clean()
         return super().save(*args, **kwargs)
+
+
+class TaskDefinitionChecklistItem(models.Model):
+    definition = models.ForeignKey(
+        TaskDefinition,
+        on_delete=models.CASCADE,
+        related_name='checklist_items',
+    )
+    organization = models.ForeignKey(
+        'organizations.Organization',
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name='task_definition_checklist_items',
+        help_text=(
+            'Prazno = podrazumevana stavka kataloga. '
+            'Popunjeno = izmene objekta nad katalogom (npr. t2w/t2m).'
+        ),
+    )
+    label = models.CharField('stavka', max_length=200)
+    sort_order = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        ordering = ['sort_order', 'pk']
+        verbose_name = 'stavka checkliste'
+        verbose_name_plural = 'stavke checkliste'
+
+    def __str__(self):
+        return self.label
+
+
+class TaskOccurrenceCheckItem(models.Model):
+    occurrence = models.ForeignKey(
+        'TaskOccurrence',
+        on_delete=models.CASCADE,
+        related_name='check_items',
+    )
+    label = models.CharField('stavka', max_length=200)
+    sort_order = models.PositiveSmallIntegerField(default=0)
+    is_done = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ['sort_order', 'pk']
+        verbose_name = 'izvršena stavka checkliste'
+        verbose_name_plural = 'izvršene stavke checkliste'
+
+    def __str__(self):
+        return self.label
 
 
 class OrganizationTask(models.Model):
@@ -281,6 +392,20 @@ class OrganizationTask(models.Model):
     weekday = models.PositiveSmallIntegerField('dan u nedelji', null=True, blank=True)
     monthday = models.PositiveSmallIntegerField('dan u mesecu', null=True, blank=True)
     due_time = models.TimeField('rok u toku dana', null=True, blank=True)
+    appear_time = models.TimeField(
+        'vreme pojavljivanja',
+        null=True,
+        blank=True,
+        help_text='Override nad definicijom. Prazno = vrednost sa definicije.',
+    )
+    checklist_override = models.BooleanField(
+        'sopstvena checklista',
+        default=False,
+        help_text=(
+            'Za katalog (npr. t2w/t2m): objekat koristi sopstvene stavke umesto podrazumevanih. '
+            'Prazna lista ostaje prazna i ne vraća se na katalog.'
+        ),
+    )
 
     class Meta:
         ordering = ['definition__sort_order', 'definition__code']
@@ -406,6 +531,15 @@ class TaskOccurrence(models.Model):
     period_start = models.DateField('početak perioda')
     period_end = models.DateField('kraj perioda')
     due_at = models.DateTimeField('rok', null=True, blank=True)
+    appear_at = models.DateTimeField(
+        'pojavljuje se',
+        null=True,
+        blank=True,
+        help_text=(
+            'Snimak vremena dostupnosti za ovu pojavu. '
+            'Prazno = dostupno od period_start (nasleđeno ponašanje).'
+        ),
+    )
     status = models.CharField(
         'status izvršenja',
         max_length=16,
@@ -443,6 +577,15 @@ class TaskOccurrence(models.Model):
         unique=True,
         help_text='DayTaskDone.pk prenet migracijom. Služi da se isti zapis ne prenese dva puta.',
     )
+    checklist_snapshotted = models.BooleanField(
+        'checklist snimljen',
+        default=False,
+        help_text=(
+            'True = snapshot formiran pri create (ili legacy backfill). '
+            'Namerno prazna lista ostaje prazna; šablon se više ne čita. '
+            'False + bez stavki = stari OPEN pre snapshot-at-create.'
+        ),
+    )
 
     class Meta:
         ordering = ['-period_start', 'organization_task_id', 'id']
@@ -479,6 +622,12 @@ class TaskOccurrence(models.Model):
             errors['period_end'] = 'Kraj perioda ne može biti pre početka.'
         if self.status == self.Status.DONE and self.done_at is None:
             errors['done_at'] = 'Završena pojava mora imati vreme izvršenja.'
+        if (
+            self.appear_at is not None
+            and self.due_at is not None
+            and self.appear_at > self.due_at
+        ):
+            errors['appear_at'] = 'Vreme pojavljivanja ne sme biti posle roka.'
         if self.status == self.Status.CANCELLED:
             if self.done_at is not None or self.done_by_id is not None:
                 errors['status'] = 'Otkazana pojava ne sme imati izvršioca.'
@@ -930,8 +1079,27 @@ class ColdSpot(models.Model):
         on_delete=models.CASCADE,
         related_name='cold_spots',
     )
-    group_name = models.CharField('grupa', max_length=80)
+    room = models.ForeignKey(
+        'organizations.Room',
+        verbose_name='prostorija',
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name='cold_spots',
+    )
+    group_name = models.CharField('grupa', max_length=80, blank=True, default='')
     label = models.CharField('mesto', max_length=80)
+    description = models.TextField('opis', blank=True, default='')
+    device_id = models.CharField(
+        'ID uređaja',
+        max_length=64,
+        blank=True,
+        default='',
+        help_text=(
+            'Prazno: pozicija se meri samo ručno. '
+            'Popunjeno: isti ručni unos ostaje, a kasniji prijem sa uređaja ide na ovaj ID.'
+        ),
+    )
     sort_order = models.PositiveSmallIntegerField(default=0)
     is_active = models.BooleanField(default=True)
     # None = koristi OrganizationSettings.temp_min_c / temp_max_c
@@ -981,6 +1149,11 @@ class ColdSpot(models.Model):
                 fields=['organization', 'group_name', 'label'],
                 name='uniq_cold_spot_place',
             ),
+            models.UniqueConstraint(
+                fields=['organization', 'device_id'],
+                condition=~models.Q(device_id=''),
+                name='uniq_cold_spot_device',
+            ),
             models.CheckConstraint(
                 name='coldspot_limits_both_or_neither',
                 condition=(
@@ -999,11 +1172,30 @@ class ColdSpot(models.Model):
         ]
 
     def __str__(self):
-        return f'{self.group_name} · {self.label}'
+        return self.display_name
+
+    @property
+    def display_name(self):
+        room_name = ''
+        if self.room_id:
+            room_name = self.room.name
+        elif self.group_name:
+            room_name = self.group_name
+        if room_name and room_name != self.label:
+            return f'{room_name} · {self.label}'
+        return self.label
+
+    @property
+    def has_device(self):
+        return bool((self.device_id or '').strip())
 
     def clean(self):
         super().clean()
         errors = {}
+        if self.room_id and self.organization_id and self.room.organization_id != self.organization_id:
+            errors['room'] = 'Prostorija ne pripada ovoj lokaciji.'
+        if self.room_id:
+            self.group_name = self.room.name
         if (self.temp_min_c is None) ^ (self.temp_max_c is None):
             errors['temp_max_c'] = 'Upiši obe granice ili ostavi prazno za podrazumevane.'
         elif self.temp_min_c is not None and self.temp_max_c is not None:
@@ -1046,6 +1238,523 @@ class ColdSpotThresholdAudit(models.Model):
         return f'{self.cold_spot} · {self.changed_at}'
 
 
+class ColdSpotConfigurationEventQuerySet(models.QuerySet):
+    """B8C: append-only — ORM update/delete zabranjeni."""
+
+    def update(self, **kwargs):
+        raise ValidationError('Istorija konfiguracije merne pozicije se ne menja.')
+
+    def bulk_update(self, objs, fields, batch_size=None):
+        raise ValidationError('Istorija konfiguracije merne pozicije se ne menja.')
+
+    def delete(self):
+        raise ValidationError('Istorija konfiguracije merne pozicije se ne briše.')
+
+    def unsafe_hard_delete(self):
+        return super().delete()
+
+
+class ColdSpotConfigurationEvent(models.Model):
+    """Append-only istorija konfiguracije ColdSpot merne pozicije (B8C)."""
+
+    class EventType(models.TextChoices):
+        CREATED = 'created', 'Kreiranje'
+        ACTIVATED = 'activated', 'Aktiviranje'
+        DEACTIVATED = 'deactivated', 'Deaktiviranje'
+        UPDATED = 'updated', 'Izmena konfiguracije'
+        BASELINE = 'baseline', 'Početno stanje audita'
+
+    class Source(models.TextChoices):
+        USER = 'user', 'Korisnik'
+        SYSTEM = 'system', 'Sistem'
+        ADMIN = 'admin', 'Django admin'
+
+    objects = ColdSpotConfigurationEventQuerySet.as_manager()
+
+    organization = models.ForeignKey(
+        'organizations.Organization',
+        on_delete=models.CASCADE,
+        related_name='cold_spot_configuration_events',
+    )
+    cold_spot = models.ForeignKey(
+        ColdSpot,
+        on_delete=models.CASCADE,
+        related_name='configuration_events',
+    )
+    event_type = models.CharField(max_length=32, choices=EventType.choices)
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name='cold_spot_configuration_events',
+    )
+    occurred_at = models.DateTimeField('vreme')
+    changes = models.JSONField('promene', blank=True, default=dict)
+    reason = models.TextField('razlog', blank=True, default='')
+    source = models.CharField(
+        max_length=16,
+        choices=Source.choices,
+        default=Source.USER,
+    )
+
+    class Meta:
+        ordering = ['-occurred_at', '-pk']
+        verbose_name = 'dogadjaj konfiguracije merne pozicije'
+        verbose_name_plural = 'dogadjaji konfiguracije mernih pozicija'
+        indexes = [
+            models.Index(
+                fields=['organization', 'cold_spot', '-occurred_at'],
+                name='coldspot_cfg_org_spot_at',
+            ),
+        ]
+
+    def __str__(self):
+        return f'{self.event_type} · {self.cold_spot_id} · {self.occurred_at}'
+
+    def save(self, *args, **kwargs):
+        if self.pk and not kwargs.get('raw'):
+            raise ValidationError('Istorija konfiguracije merne pozicije se ne menja.')
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError('Istorija konfiguracije merne pozicije se ne briše.')
+
+
+class TemperatureDutyObligationQuerySet(models.QuerySet):
+    """B8B.1: zaključan dokaz / odobreno izuzeće se ne menja kroz ORM update/delete.
+
+    Legitimno prvo prihvatanje i prvo izuzeće koriste filter(...__isnull=True).update(...).
+    Direktan SQL nije pokriven.
+    """
+
+    _EVIDENCE_FIELDS = frozenset({
+        'satisfied_reading',
+        'satisfied_reading_id',
+        'evidence_kind',
+        'accepted_at',
+        'evidence_measured_at',
+        'evidence_recorded_at',
+        'evidence_value_c',
+        'evidence_manual_context',
+        'evidence_window_start',
+        'evidence_window_end',
+        'evidence_min_c',
+        'evidence_max_c',
+        'evidence_is_oor',
+        'evidence_is_late',
+    })
+    _EXEMPTION_FIELDS = frozenset({
+        'exempted_at',
+        'exempted_by',
+        'exempted_by_id',
+        'exemption_reason',
+        'exemption_detail',
+    })
+
+    def update(self, **kwargs):
+        touching_ev = self._EVIDENCE_FIELDS.intersection(kwargs)
+        touching_ex = self._EXEMPTION_FIELDS.intersection(kwargs)
+        if touching_ev and self.filter(satisfied_reading__isnull=False).exists():
+            raise ValidationError('Zaključani dokaz dnevne obaveze se ne menja.')
+        if touching_ev and self.filter(exempted_at__isnull=False).exists():
+            raise ValidationError('Izuzeta obaveza ne prima merenje kao dokaz.')
+        if touching_ex and self.filter(exempted_at__isnull=False).exists():
+            raise ValidationError('Odobreno izuzeće se ne menja.')
+        if touching_ex and self.filter(satisfied_reading__isnull=False).exists():
+            raise ValidationError('Obaveza sa zaključanim dokazom ne može se izuzeti ovim putem.')
+        return super().update(**kwargs)
+
+    def bulk_update(self, objs, fields, batch_size=None):
+        field_names = {
+            (f if isinstance(f, str) else getattr(f, 'name', f))
+            for f in fields
+        }
+        pks = [obj.pk for obj in objs if getattr(obj, 'pk', None)]
+        if not pks:
+            return super().bulk_update(objs, fields, batch_size=batch_size)
+        qs = TemperatureDutyObligation.objects.filter(pk__in=pks)
+        if self._EVIDENCE_FIELDS.intersection(field_names) and qs.filter(
+            satisfied_reading__isnull=False,
+        ).exists():
+            raise ValidationError('Zaključani dokaz dnevne obaveze se ne menja.')
+        if self._EXEMPTION_FIELDS.intersection(field_names) and qs.filter(
+            exempted_at__isnull=False,
+        ).exists():
+            raise ValidationError('Odobreno izuzeće se ne menja.')
+        return super().bulk_update(objs, fields, batch_size=batch_size)
+
+    def delete(self):
+        if self.filter(
+            models.Q(satisfied_reading__isnull=False) | models.Q(exempted_at__isnull=False)
+        ).exists():
+            raise ValidationError(
+                'Obaveza sa zaključanim dokazom ili izuzećem se ne briše.'
+            )
+        return super().delete()
+
+    def unsafe_hard_delete(self):
+        """Samo test/dev wipe (zaobilazi ORM zaštitu)."""
+        return super().delete()
+
+
+class TemperatureDutyObligation(models.Model):
+    """Dnevni snimak obavezne merne pozicije za t1.
+
+    Deaktivacija pozicije ne briše red. evidence_mode se zamrzava pri kreiranju.
+    Prvi validan dokaz se trajno zaključava (satisfied_reading + snimak); kasnija
+    merenja ne zamenjuju dokaz dnevne kontrole.
+    """
+
+    objects = TemperatureDutyObligationQuerySet.as_manager()
+
+    class EvidenceMode(models.TextChoices):
+        MANUAL = 'manual', 'Ručno'
+        SENSOR = 'sensor', 'Senzor'
+
+    class EvidenceKind(models.TextChoices):
+        MANUAL = 'manual', 'Ručno'
+        SENSOR = 'sensor', 'Senzor'
+        BACKUP_MANUAL = 'backup_manual', 'Rezervno ručno'
+
+    class ExemptionReason(models.TextChoices):
+        TEMPORARILY_UNUSED = 'temporarily_unused', 'Uređaj privremeno nije u upotrebi'
+        REMOVED = 'removed', 'Uređaj uklonjen iz objekta'
+        BROKEN_RELOCATED = (
+            'broken_relocated',
+            'Uređaj pokvaren i namirnice premeštene',
+        )
+        OTHER = 'other', 'Drugi opravdani razlog'
+
+    organization = models.ForeignKey(
+        'organizations.Organization',
+        on_delete=models.CASCADE,
+        related_name='temperature_duty_obligations',
+    )
+    work_date = models.DateField('datum obaveze')
+    cold_spot = models.ForeignKey(
+        ColdSpot,
+        on_delete=models.PROTECT,
+        related_name='temperature_duty_obligations',
+    )
+    occurrence = models.ForeignKey(
+        'TaskOccurrence',
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='temperature_duty_obligations',
+        help_text='Opciona veza na t1 pojavu za taj dan.',
+    )
+    evidence_mode = models.CharField(
+        'režim dokaza',
+        max_length=16,
+        choices=EvidenceMode.choices,
+        help_text='Zamrznuto pri uključivanju u dnevni snapshot (monitoring_enabled tada).',
+    )
+    included_at = models.DateTimeField('uključeno u snapshot')
+
+    # Trajni dokaz (B5). Null = još nije prihvaćen / nasleđeni zapis pre B5.
+    satisfied_reading = models.ForeignKey(
+        'TemperatureReading',
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name='satisfied_duty_obligations',
+        help_text='Prvo prihvaćeno merenje koje zadovoljava obavezu. Ne zamenjuje se.',
+    )
+    evidence_kind = models.CharField(
+        'vrsta dokaza',
+        max_length=16,
+        choices=EvidenceKind.choices,
+        blank=True,
+        default='',
+    )
+    accepted_at = models.DateTimeField('prihvaćeno', null=True, blank=True)
+    evidence_measured_at = models.DateTimeField(
+        'vreme merenja (snimak)',
+        null=True,
+        blank=True,
+    )
+    evidence_recorded_at = models.DateTimeField(
+        'vreme evidentiranja (snimak)',
+        null=True,
+        blank=True,
+    )
+    evidence_value_c = models.DecimalField(
+        'temperatura dokaza °C',
+        max_digits=5,
+        decimal_places=1,
+        null=True,
+        blank=True,
+    )
+    evidence_manual_context = models.CharField(
+        'kontekst ručnog dokaza',
+        max_length=32,
+        blank=True,
+        default='',
+    )
+    evidence_window_start = models.DateTimeField(
+        'početak senzorskog prozora',
+        null=True,
+        blank=True,
+    )
+    evidence_window_end = models.DateTimeField(
+        'kraj senzorskog prozora',
+        null=True,
+        blank=True,
+    )
+    evidence_min_c = models.DecimalField(
+        'min °C pri prihvatanju',
+        max_digits=5,
+        decimal_places=1,
+        null=True,
+        blank=True,
+    )
+    evidence_max_c = models.DecimalField(
+        'max °C pri prihvatanju',
+        max_digits=5,
+        decimal_places=1,
+        null=True,
+        blank=True,
+    )
+    evidence_is_oor = models.BooleanField(
+        'van granica pri prihvatanju',
+        null=True,
+        blank=True,
+    )
+    evidence_is_late = models.BooleanField(
+        'dokaz sa zakašnjenjem',
+        null=True,
+        blank=True,
+        help_text='True ako je merenje ili evidentiranje nakon due_at (isti dan).',
+    )
+
+    # Dokumentovano izuzeće (B6). Nije merenje; ne zamenjuje zaključan dokaz.
+    exempted_at = models.DateTimeField('izuzeto', null=True, blank=True)
+    exempted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name='temperature_duty_exemptions',
+    )
+    exemption_reason = models.CharField(
+        'razlog izuzeća',
+        max_length=32,
+        choices=ExemptionReason.choices,
+        blank=True,
+        default='',
+    )
+    exemption_detail = models.TextField('obrazloženje izuzeća', blank=True, default='')
+
+    class Meta:
+        ordering = ['work_date', 'cold_spot_id', 'pk']
+        verbose_name = 'obaveza dnevne temperature'
+        verbose_name_plural = 'obaveze dnevne temperature'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['organization', 'work_date', 'cold_spot'],
+                name='uniq_temp_duty_obligation_day_spot',
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(satisfied_reading__isnull=True, evidence_kind='')
+                    | models.Q(
+                        satisfied_reading__isnull=False,
+                        evidence_kind__in=['manual', 'sensor', 'backup_manual'],
+                        accepted_at__isnull=False,
+                        evidence_value_c__isnull=False,
+                        evidence_recorded_at__isnull=False,
+                    )
+                ),
+                name='tempduty_locked_evidence_consistent',
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(exempted_at__isnull=True, exemption_reason='', exempted_by__isnull=True)
+                    | models.Q(
+                        exempted_at__isnull=False,
+                        exempted_by__isnull=False,
+                        exemption_reason__in=[
+                            'temporarily_unused',
+                            'removed',
+                            'broken_relocated',
+                            'other',
+                        ],
+                    )
+                ),
+                name='tempduty_exemption_consistent',
+            ),
+            models.CheckConstraint(
+                condition=~(
+                    models.Q(satisfied_reading__isnull=False)
+                    & models.Q(exempted_at__isnull=False)
+                ),
+                name='tempduty_not_both_evidence_and_exemption',
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=['organization', 'work_date'],
+                name='tempduty_org_date',
+            ),
+            models.Index(
+                fields=['satisfied_reading'],
+                name='tempduty_satisfied_reading',
+            ),
+        ]
+
+    def __str__(self):
+        return f't1 · {self.work_date} · {self.cold_spot_id} · {self.evidence_mode}'
+
+    @property
+    def has_locked_evidence(self) -> bool:
+        return self.satisfied_reading_id is not None
+
+    @property
+    def is_exempted(self) -> bool:
+        return self.exempted_at is not None and bool(self.exemption_reason)
+
+    def clean(self):
+        super().clean()
+        errors = {}
+        if self.cold_spot_id and self.organization_id:
+            if self.cold_spot.organization_id != self.organization_id:
+                errors['cold_spot'] = 'Merna pozicija mora pripadati objektu.'
+        if self.occurrence_id and self.organization_id:
+            if self.occurrence.organization_id != self.organization_id:
+                errors['occurrence'] = 'Pojava mora pripadati objektu.'
+        if self.satisfied_reading_id and self.organization_id:
+            if self.satisfied_reading.organization_id != self.organization_id:
+                errors['satisfied_reading'] = 'Dokaz mora pripadati objektu.'
+            if self.satisfied_reading.cold_spot_id != self.cold_spot_id:
+                errors['satisfied_reading'] = 'Dokaz mora pripadati istoj poziciji.'
+        if self.satisfied_reading_id and self.exempted_at is not None:
+            errors['exemption_reason'] = 'Izuzeta obaveza ne može imati merenje kao dokaz.'
+        if self.exemption_reason == self.ExemptionReason.OTHER and not (self.exemption_detail or '').strip():
+            errors['exemption_detail'] = 'Za drugi razlog upiši obrazloženje.'
+        if self.exempted_by_id and self.organization_id:
+            # tenant check deferred to service (user may be platform admin preview)
+            pass
+        if errors:
+            raise ValidationError(errors)
+
+    def save(self, *args, **kwargs):
+        if self.pk and not kwargs.get('raw'):
+            previous = (
+                TemperatureDutyObligation.objects.filter(pk=self.pk)
+                .values(
+                    'satisfied_reading_id',
+                    'evidence_kind',
+                    'accepted_at',
+                    'evidence_measured_at',
+                    'evidence_recorded_at',
+                    'evidence_value_c',
+                    'evidence_manual_context',
+                    'evidence_window_start',
+                    'evidence_window_end',
+                    'evidence_min_c',
+                    'evidence_max_c',
+                    'evidence_is_oor',
+                    'evidence_is_late',
+                    'exempted_at',
+                    'exempted_by_id',
+                    'exemption_reason',
+                    'exemption_detail',
+                )
+                .first()
+            )
+            if previous is not None:
+                if previous['satisfied_reading_id'] is not None:
+                    for field, old in previous.items():
+                        if field.startswith('exempt'):
+                            continue
+                        if getattr(self, field) != old:
+                            raise ValidationError(
+                                'Zaključani dokaz dnevne obaveze se ne menja.'
+                            )
+                if previous['exempted_at'] is not None:
+                    for field in (
+                        'exempted_at',
+                        'exempted_by_id',
+                        'exemption_reason',
+                        'exemption_detail',
+                    ):
+                        if getattr(self, field) != previous[field]:
+                            raise ValidationError('Odobreno izuzeće se ne menja.')
+            self.full_clean()
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        if self.satisfied_reading_id or self.exempted_at:
+            raise ValidationError(
+                'Obaveza sa zaključanim dokazom ili izuzećem se ne briše.'
+            )
+        return super().delete(*args, **kwargs)
+
+
+class TemperatureReadingQuerySet(models.QuerySet):
+    """B8B/B8B.1: spreči update/bulk_update/delete zaključanih dokaza (ORM).
+
+    Ne štiti direktan SQL.
+    Napomena: Django bulk_update ne poziva update() — zato je override poseban.
+    """
+
+    _LOCKED_FIELDS = frozenset({
+        'value_c',
+        'min_c',
+        'max_c',
+        'is_within_limits',
+        'source',
+        'manual_context',
+        'recorded_at',
+        'measured_at',
+        'work_date',
+        'cold_spot_id',
+        'cold_spot',
+        'organization_id',
+        'organization',
+    })
+
+    def _has_locked(self):
+        return self.filter(satisfied_duty_obligations__isnull=False).exists()
+
+    def _locked_ids_among(self, pks):
+        if not pks:
+            return False
+        return TemperatureReading.objects.filter(
+            pk__in=pks,
+            satisfied_duty_obligations__isnull=False,
+        ).exists()
+
+    def update(self, **kwargs):
+        if self._LOCKED_FIELDS.intersection(kwargs) and self._has_locked():
+            raise ValidationError(
+                'Merenje koje je dokaz dnevne temperaturne kontrole ne može se menjati.'
+            )
+        return super().update(**kwargs)
+
+    def bulk_update(self, objs, fields, batch_size=None):
+        field_names = {
+            (f if isinstance(f, str) else getattr(f, 'name', f))
+            for f in fields
+        }
+        if self._LOCKED_FIELDS.intersection(field_names):
+            pks = [obj.pk for obj in objs if getattr(obj, 'pk', None)]
+            if self._locked_ids_among(pks):
+                raise ValidationError(
+                    'Merenje koje je dokaz dnevne temperaturne kontrole ne može se menjati.'
+                )
+        return super().bulk_update(objs, fields, batch_size=batch_size)
+
+    def delete(self):
+        if self._has_locked():
+            raise ValidationError(
+                'Merenje koje je dokaz dnevne temperaturne kontrole ne može se brisati.'
+            )
+        return super().delete()
+
+
 class TemperatureReading(models.Model):
     class Source(models.TextChoices):
         MANUAL = 'manual', 'Ručno'
@@ -1060,6 +1769,8 @@ class TemperatureReading(models.Model):
         COMMUNICATION = 'communication', 'Prekid komunikacije'
         VERIFICATION = 'verification', 'Provera sumnjive vrednosti'
         OTHER = 'other', 'Drugo'
+
+    objects = TemperatureReadingQuerySet.as_manager()
 
     organization = models.ForeignKey(
         'organizations.Organization',
@@ -1169,6 +1880,11 @@ class TemperatureReading(models.Model):
         if errors:
             raise ValidationError(errors)
 
+    def is_locked_duty_evidence(self) -> bool:
+        if not self.pk:
+            return False
+        return TemperatureDutyObligation.objects.filter(satisfied_reading_id=self.pk).exists()
+
     def save(self, *args, **kwargs):
         if not kwargs.get('raw'):
             if (
@@ -1178,8 +1894,45 @@ class TemperatureReading(models.Model):
                 and self.is_within_limits is None
             ):
                 self.is_within_limits = self.min_c <= self.value_c <= self.max_c
+            if self.pk:
+                locked = TemperatureDutyObligation.objects.filter(
+                    satisfied_reading_id=self.pk,
+                ).exists()
+                if locked:
+                    previous = (
+                        TemperatureReading.objects
+                        .filter(pk=self.pk)
+                        .values(
+                            'value_c',
+                            'min_c',
+                            'max_c',
+                            'is_within_limits',
+                            'source',
+                            'manual_context',
+                            'recorded_at',
+                            'measured_at',
+                            'work_date',
+                            'cold_spot_id',
+                            'organization_id',
+                        )
+                        .first()
+                    )
+                    if previous is not None:
+                        for field, old in previous.items():
+                            if getattr(self, field) != old:
+                                raise ValidationError(
+                                    'Merenje koje je dokaz dnevne temperaturne kontrole '
+                                    'ne može se menjati.'
+                                )
             self.full_clean()
         return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        if self.is_locked_duty_evidence():
+            raise ValidationError(
+                'Merenje koje je dokaz dnevne temperaturne kontrole ne može se brisati.'
+            )
+        return super().delete(*args, **kwargs)
 
 
 class MeasurementParameter(models.TextChoices):
@@ -1193,7 +1946,9 @@ class AlarmEpisode(models.Model):
     """
     Jedna neprekinuta neusaglašenost (po poziciji + parametru + izvoru).
 
-    Tehničko stanje: recovered_at (null = otvoreno; set = oporavljeno).
+    Tehničko stanje: recovered_at (null = nije temperaturno oporavljeno).
+    Administrativno zatvaranje: administratively_closed_at (odvojeno od oporavka).
+    Operativno otvoreno = recovered_at IS NULL AND administratively_closed_at IS NULL.
     Kandidat vs potvrđen alarm: triggered_at (null = ispod tolerancije).
     Potvrda zaposlenog: acknowledged_at (odvojeno).
     Reakcija: reacted_at + AlarmEpisodeReaction istorija (odvojeno).
@@ -1201,6 +1956,14 @@ class AlarmEpisode(models.Model):
     source=manual i source=sensor su odvojeni tokovi: ručno ne zatvara senzorsku
     epizodu i obrnuto. Jedna aktivna epizoda po (org, spot, parameter, source).
     """
+
+    ADMIN_CLOSURE_FIELD_NAMES = (
+        'administratively_closed_at',
+        'administratively_closed_by_id',
+        'administrative_closure_reason',
+        'administrative_food_disposition',
+        'administrative_actions_taken',
+    )
 
     class Type(models.TextChoices):
         TEMP_HIGH = 'temp_high', 'Temperatura iznad granice'
@@ -1246,6 +2009,32 @@ class AlarmEpisode(models.Model):
         help_text='Kada je ispunjena tolerancija; null = kratkotrajni kandidat.',
     )
     recovered_at = models.DateTimeField('oporavak', null=True, blank=True)
+    administratively_closed_at = models.DateTimeField(
+        'administrativno zatvaranje',
+        null=True,
+        blank=True,
+        help_text='Zatvaranje bez temperaturne normalizacije (npr. uklonjena oprema).',
+    )
+    administratively_closed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name='alarm_episodes_admin_closed',
+    )
+    administrative_closure_reason = models.TextField(
+        'razlog administrativnog zatvaranja',
+        blank=True,
+    )
+    administrative_food_disposition = models.TextField(
+        'postupanje sa hranom',
+        blank=True,
+        help_text='Uključujući obrazloženje ako hrane nije bilo.',
+    )
+    administrative_actions_taken = models.TextField(
+        'preduzete aktivnosti',
+        blank=True,
+    )
     # Vrednosti su u jedinici parametra (°C ili %RH) — imena *_c zadržana radi kompatibilnosti.
     min_c_seen = models.DecimalField(
         'min svih očitavanja',
@@ -1320,7 +2109,10 @@ class AlarmEpisode(models.Model):
         constraints = [
             models.UniqueConstraint(
                 fields=['organization', 'cold_spot', 'parameter', 'source'],
-                condition=models.Q(recovered_at__isnull=True),
+                condition=models.Q(
+                    recovered_at__isnull=True,
+                    administratively_closed_at__isnull=True,
+                ),
                 name='uniq_open_alarm_episode_source',
             ),
         ]
@@ -1337,22 +2129,30 @@ class AlarmEpisode(models.Model):
                 fields=['organization', 'source', 'recovered_at'],
                 name='alarmeep_org_source',
             ),
+            models.Index(
+                fields=['organization', 'administratively_closed_at'],
+                name='alarmeep_org_admin_close',
+            ),
         ]
 
     def __str__(self):
         return f'{self.cold_spot} · {self.get_type_display()}'
 
     @property
+    def is_administratively_closed(self):
+        return self.administratively_closed_at is not None
+
+    @property
     def is_open(self):
-        return self.recovered_at is None
+        return self.recovered_at is None and self.administratively_closed_at is None
 
     @property
     def is_candidate(self):
-        return self.recovered_at is None and self.triggered_at is None
+        return self.is_open and self.triggered_at is None
 
     @property
     def is_active_alarm(self):
-        return self.recovered_at is None and self.triggered_at is not None
+        return self.is_open and self.triggered_at is not None
 
     @property
     def is_recovered(self):
@@ -1388,8 +2188,60 @@ class AlarmEpisode(models.Model):
                 self.Type.SENSOR_FAULT,
             ):
                 errors['type'] = 'Tip alarma ne odgovara parametru vlažnosti.'
+        if self.administratively_closed_at is not None:
+            if self.administratively_closed_by_id is None:
+                errors['administratively_closed_by'] = 'Ovlašćeno lice je obavezno.'
+            if not (self.administrative_closure_reason or '').strip():
+                errors['administrative_closure_reason'] = 'Upiši razlog zatvaranja.'
+            if not (self.administrative_food_disposition or '').strip():
+                errors['administrative_food_disposition'] = (
+                    'Upiši postupanje sa hranom (ili obrazloženje ako hrane nije bilo).'
+                )
+            if not (self.administrative_actions_taken or '').strip():
+                errors['administrative_actions_taken'] = 'Upiši preduzete aktivnosti.'
+            if self.recovered_at is not None:
+                errors['recovered_at'] = (
+                    'Administrativno zatvorena epizoda ne sme imati temperaturni oporavak.'
+                )
         if errors:
             raise ValidationError(errors)
+
+    def save(self, *args, **kwargs):
+        if self.pk:
+            prev = (
+                type(self).objects.filter(pk=self.pk)
+                .values(
+                    'administratively_closed_at',
+                    'administratively_closed_by_id',
+                    'administrative_closure_reason',
+                    'administrative_food_disposition',
+                    'administrative_actions_taken',
+                    'recovered_at',
+                )
+                .first()
+            )
+            if prev and prev['administratively_closed_at'] is not None:
+                if self.administratively_closed_at != prev['administratively_closed_at']:
+                    raise ValidationError('Administrativno zatvaranje se ne menja.')
+                if self.administratively_closed_by_id != prev['administratively_closed_by_id']:
+                    raise ValidationError('Administrativno zatvaranje se ne menja.')
+                if (self.administrative_closure_reason or '') != (
+                    prev['administrative_closure_reason'] or ''
+                ):
+                    raise ValidationError('Administrativno zatvaranje se ne menja.')
+                if (self.administrative_food_disposition or '') != (
+                    prev['administrative_food_disposition'] or ''
+                ):
+                    raise ValidationError('Administrativno zatvaranje se ne menja.')
+                if (self.administrative_actions_taken or '') != (
+                    prev['administrative_actions_taken'] or ''
+                ):
+                    raise ValidationError('Administrativno zatvaranje se ne menja.')
+                if self.recovered_at is not None and prev['recovered_at'] is None:
+                    raise ValidationError(
+                        'Administrativno zatvorena epizoda ne može postati temperaturno oporavljena.'
+                    )
+        return super().save(*args, **kwargs)
 
 
 class AlarmEpisodeReaction(models.Model):
@@ -1505,6 +2357,23 @@ class AlarmObservation(models.Model):
                 raise ValidationError({'temperature_reading': 'Merenje ne pripada objektu.'})
 
 
+class CorrectiveActionQuerySet(models.QuerySet):
+    """B8B: QuerySet.delete ne sme zaobići Model.delete zaštitu."""
+
+    def delete(self):
+        raise ValidationError(
+            'Korektivna mera se ne briše; zatvoreni zapisi ostaju sačuvani.'
+        )
+
+    def unsafe_hard_delete(self):
+        """Samo test/dev cleanup (uz HASAP wipe ili izolovani TestCase setUp)."""
+        return super().delete()
+
+    def update(self, **kwargs):
+        # Dozvoli statusne izmene kroz servis; zabrani masovno brisanje preko update tricks.
+        return super().update(**kwargs)
+
+
 class CorrectiveAction(models.Model):
     """Formalni nalog za korektivne mere (OB-01).
 
@@ -1514,6 +2383,8 @@ class CorrectiveAction(models.Model):
     Tehnički oporavak temperature / recovered_at nije dokaz bezbednosti hrane
     i ne zatvara ovaj zapis.
     """
+
+    objects = CorrectiveActionQuerySet.as_manager()
 
     class Status(models.TextChoices):
         DRAFT = 'draft', 'Nacrt'
@@ -1800,8 +2671,8 @@ class CorrectiveAction(models.Model):
             if self.goods_receipt.organization_id != self.organization_id:
                 errors['goods_receipt'] = 'Prijem mora pripadati objektu.'
         if self.responsible_user_id and self.organization_id:
-            user = self.responsible_user
-            if user.organization_id not in (None, self.organization_id):
+            from organizations.access import user_belongs_to_location
+            if not user_belongs_to_location(self.responsible_user, self.organization):
                 errors['responsible_user'] = 'Odgovorno lice mora pripadati objektu.'
         if self.executed_by_id and self.verified_by_id and self.executed_by_id == self.verified_by_id:
             errors['verified_by'] = 'Izvršilac ne može verifikovati sopstvenu meru.'
@@ -1876,6 +2747,96 @@ class CorrectiveActionEvent(models.Model):
 
     def delete(self, *args, **kwargs):
         raise ValidationError('Istorija događaja OB-01 se ne briše.')
+
+
+class TaskSchedulerLock(models.Model):
+    """Singleton red za sprečavanje preklapanja sync_haccp_tasks izvršavanja."""
+
+    singleton = models.PositiveSmallIntegerField(default=1, unique=True)
+    holder = models.CharField(max_length=128, blank=True, default='')
+    locked_at = models.DateTimeField(null=True, blank=True)
+    expires_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = 'zaključavanje schedulera zadataka'
+        verbose_name_plural = 'zaključavanja schedulera zadataka'
+
+    def __str__(self):
+        return f'scheduler-lock · {self.holder or "slobodno"}'
+
+
+class TaskSchedulerRun(models.Model):
+    """Jedno izvršavanje sync_haccp_tasks (monitoring, bez osetljivih podataka)."""
+
+    class Status(models.TextChoices):
+        RUNNING = 'running', 'U toku'
+        OK = 'ok', 'Uspešno'
+        PARTIAL = 'partial', 'Delimično'
+        FAILED = 'failed', 'Neuspešno'
+        SKIPPED_LOCKED = 'skipped_locked', 'Preskočeno (zaključano)'
+
+    started_at = models.DateTimeField('početak')
+    finished_at = models.DateTimeField('kraj', null=True, blank=True)
+    status = models.CharField(
+        max_length=20,
+        choices=Status.choices,
+        default=Status.RUNNING,
+    )
+    as_of_date = models.DateField('obrađeni lokalni dan')
+    organizations_total = models.PositiveIntegerField(default=0)
+    organizations_ok = models.PositiveIntegerField(default=0)
+    organizations_failed = models.PositiveIntegerField(default=0)
+    occurrences_created = models.PositiveIntegerField(default=0)
+    obligations_created = models.PositiveIntegerField(default=0)
+    incomplete_snapshot_days = models.PositiveIntegerField(
+        default=0,
+        help_text='Broj prošlih t1 dana sa MISSED bez TemperatureDutyObligation snimka.',
+    )
+    error_summary = models.TextField(blank=True, default='')
+    holder = models.CharField(max_length=128, blank=True, default='')
+
+    class Meta:
+        ordering = ['-started_at', '-pk']
+        verbose_name = 'izvršavanje schedulera zadataka'
+        verbose_name_plural = 'izvršavanja schedulera zadataka'
+        indexes = [
+            models.Index(fields=['-started_at'], name='tasksched_run_started'),
+            models.Index(fields=['status', '-started_at'], name='tasksched_run_status'),
+        ]
+
+    def __str__(self):
+        return f'{self.started_at} · {self.status} · org {self.organizations_ok}/{self.organizations_total}'
+
+
+class OrganizationTaskSyncState(models.Model):
+    """Per-tenant watermark za incremental catch-up schedulera."""
+
+    organization = models.OneToOneField(
+        'organizations.Organization',
+        on_delete=models.CASCADE,
+        related_name='task_sync_state',
+    )
+    last_success_date = models.DateField(
+        'poslednji uspešno obrađen dan',
+        null=True,
+        blank=True,
+        help_text='Europe/Belgrade datum do kog je sync uspešno stigao (uključujući taj dan).',
+    )
+    last_success_at = models.DateTimeField(null=True, blank=True)
+    last_error = models.TextField(blank=True, default='')
+    last_error_at = models.DateTimeField(null=True, blank=True)
+    incomplete_snapshot_dates = models.JSONField(
+        default=list,
+        blank=True,
+        help_text='Lista ISO datuma: t1 MISSED bez dnevnog snapshot-a (ne rekonstruisati).',
+    )
+
+    class Meta:
+        verbose_name = 'stanje sync-a zadataka objekta'
+        verbose_name_plural = 'stanja sync-a zadataka objekata'
+
+    def __str__(self):
+        return f'{self.organization_id} · do {self.last_success_date}'
 
 
 def task_clock_date():

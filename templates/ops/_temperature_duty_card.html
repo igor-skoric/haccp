@@ -1,0 +1,172 @@
+{% with duty=task.temperature_duty %}
+<article class="duty-card{% if task.done or duty.state == 'complete' %} is-done{% endif %}{% if duty.state == 'missed' %} is-missed{% endif %}{% if duty.state == 'empty' %} is-empty{% endif %}{% if duty.state == 'all_exempted' %} is-all-exempted{% endif %} prio-{{ task.priority }}" data-duty-code="t1">
+  <div class="duty-card-top">
+    <span class="duty-card-icon" aria-hidden="true">
+      {% include 'partials/icon.html' with name='thermometer' css='duty-card-thermo' %}
+    </span>
+    <div class="duty-card-heading">
+      <strong class="duty-card-title">{{ duty.title }}</strong>
+      <span class="duty-card-meta">
+        {{ duty.document_code }}
+        {% if duty.when_label %} · {{ duty.when_label }}{% elif duty.due_label %} · rok {{ duty.due_label }}{% endif %}
+        · {{ task.status_label }}
+      </span>
+    </div>
+  </div>
+
+  {% if not duty_detail and duty.total %}
+    <p class="duty-card-compact-label">{{ duty.compact_label }}</p>
+  {% endif %}
+
+  {% if duty.state == 'empty' %}
+    <p class="duty-card-progress-label">{{ duty.progress_label }}</p>
+    <p class="duty-card-note">Dodaj merne pozicije da bi dnevna kontrola bila moguća. Ne prikazuje se kao završeno (0/0).</p>
+    {% if can_configure and duty.settings_url %}
+      <a class="button button-ghost duty-card-config" href="{{ duty.settings_url }}">Podesi pozicije</a>
+    {% endif %}
+  {% else %}
+    <div class="duty-card-progress" aria-label="{{ duty.progress_label }}">
+      <div class="duty-card-progress-row">
+        <span class="duty-card-progress-label">{{ duty.progress_label }}</span>
+        {% if duty.total %}<span class="duty-card-progress-pct">{{ duty.pct }}%</span>{% endif %}
+      </div>
+      <div class="duty-progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="{{ duty.total }}" aria-valuenow="{{ duty.measured|add:duty.exempted }}">
+        <span class="duty-progress-fill" style="width: {{ duty.pct }}%"></span>
+      </div>
+      {% if duty.exempted %}
+        <p class="duty-card-counts">Izmereno {{ duty.measured }} · Izuzeto {{ duty.exempted }} · Preostalo {{ duty.remaining }}</p>
+      {% endif %}
+    </div>
+
+    {% if duty.state == 'complete' %}
+      <p class="duty-card-complete">{% if duty.exempted %}Kontrola završena uz izuzeće{% else %}Dnevna kontrola završena{% endif %}{% if duty.done_at_label %} · {{ duty.done_at_label }}{% endif %}</p>
+    {% elif duty.state == 'all_exempted' %}
+      <p class="duty-card-note">Sve pozicije su izuzete — nije izvršeno nijedno merenje temperature.</p>
+    {% elif duty.state == 'missed' %}
+      <p class="duty-card-note">Propuštena obaveza. Napredak nije istorijski dokaz izvršenja.</p>
+    {% endif %}
+
+    {% if duty_detail and duty.preview_items %}
+      <ul class="duty-spot-preview">
+        {% for item in duty.preview_items %}
+          <li class="duty-spot-row status-{{ item.status_key }}{% if not item.spot_active %} is-inactive{% endif %}">
+            <div class="duty-spot-main">
+              <strong>{{ item.room_label }} · {{ item.spot_label }}</strong>
+              <span class="duty-spot-status">{{ item.status_label }}</span>
+              {% if item.value_label %}
+                <span class="duty-spot-reading{% if item.is_oor %} is-oor{% endif %}">
+                  Dnevna kontrola: {{ item.value_label }}{% if item.event_label %} · {{ item.event_label }}{% endif %}
+                  {% if item.evidence_locked %} · zaključano{% endif %}
+                  {% if item.evidence_is_late %} · sa zakašnjenjem{% endif %}
+                </span>
+              {% endif %}
+              {% if item.is_exempted %}
+                <span class="duty-spot-note">
+                  {{ item.exemption_reason_label }}{% if item.exempted_by_label %} · {{ item.exempted_by_label }}{% endif %}
+                  {% if item.exemption_detail %} — {{ item.exemption_detail }}{% endif %}
+                </span>
+              {% elif item.note %}
+                <span class="duty-spot-note">{{ item.note }}</span>
+              {% endif %}
+              {% if not item.spot_active and not item.is_covered %}<span class="duty-spot-note">Deaktivirana pozicija</span>{% endif %}
+            </div>
+            {% if item.action_key == 'measure' %}
+              <a class="duty-spot-action" href="{% url 'temperature_spot_history' item.cold_spot_id %}?period=24h&amp;parameter=temperature&amp;unos=1&amp;from={{ from_key|default:'tasks' }}">Unesi</a>
+            {% elif item.action_key == 'backup' %}
+              <a class="duty-spot-action" href="{% url 'temperature_spot_history' item.cold_spot_id %}?period=24h&amp;parameter=temperature&amp;unos=1&amp;rezerva=1&amp;from={{ from_key|default:'tasks' }}">Rezerva</a>
+            {% elif can_configure and not item.is_covered and duty.state == 'open' %}
+              <details class="duty-exempt-details">
+                <summary class="duty-spot-action">Odobri izuzeće</summary>
+                <form method="post" action="{% url 'temperature_duty_exempt' item.obligation_id %}" class="duty-exempt-form">
+                  {% csrf_token %}
+                  <input type="hidden" name="next" value="{{ request.path }}">
+                  <label class="duty-exempt-label">
+                    Razlog
+                    <select name="reason" class="input" required>
+                      <option value="temporarily_unused">Uređaj privremeno nije u upotrebi</option>
+                      <option value="removed">Uređaj uklonjen iz objekta</option>
+                      <option value="broken_relocated">Uređaj pokvaren i namirnice premeštene</option>
+                      <option value="other">Drugi opravdani razlog</option>
+                    </select>
+                  </label>
+                  <label class="duty-exempt-label">
+                    Obrazloženje
+                    <textarea name="detail" class="input" rows="2"></textarea>
+                  </label>
+                  <button type="submit" class="button button-ghost">Sačuvaj izuzeće</button>
+                </form>
+              </details>
+            {% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+
+      {% if duty.show_expand and duty.groups %}
+        <details class="duty-spot-all">
+          <summary>Prikaži sve pozicije ({{ duty.total }})</summary>
+          {% for group in duty.groups %}
+            <div class="duty-spot-group">
+              <h3 class="duty-spot-group-title">{{ group.label }}</h3>
+              <ul class="duty-spot-preview">
+                {% for item in group.items %}
+                  <li class="duty-spot-row status-{{ item.status_key }}{% if not item.spot_active %} is-inactive{% endif %}">
+                    <div class="duty-spot-main">
+                      <strong>{{ item.spot_label }}</strong>
+                      <span class="duty-spot-mode">{{ item.evidence_mode_label }}</span>
+                      <span class="duty-spot-status">{{ item.status_label }}</span>
+                      {% if item.value_label %}
+                        <span class="duty-spot-reading{% if item.is_oor %} is-oor{% endif %}">
+                          {{ item.value_label }}{% if item.event_label %} · {{ item.event_label }}{% endif %}
+                          {% if item.evidence_is_late %} · sa zakašnjenjem{% endif %}
+                        </span>
+                      {% endif %}
+                      {% if item.is_exempted %}
+                        <span class="duty-spot-note">{{ item.note }}</span>
+                      {% elif item.note %}
+                        <span class="duty-spot-note">{{ item.note }}</span>
+                      {% endif %}
+                    </div>
+                    {% if item.action_key == 'measure' %}
+                      <a class="duty-spot-action" href="{% url 'temperature_spot_history' item.cold_spot_id %}?period=24h&amp;parameter=temperature&amp;unos=1&amp;from={{ from_key|default:'tasks' }}">Unesi</a>
+                    {% elif item.action_key == 'backup' %}
+                      <a class="duty-spot-action" href="{% url 'temperature_spot_history' item.cold_spot_id %}?period=24h&amp;parameter=temperature&amp;unos=1&amp;rezerva=1&amp;from={{ from_key|default:'tasks' }}">Rezerva</a>
+                    {% elif can_configure and not item.is_covered and duty.state == 'open' %}
+                      <details class="duty-exempt-details">
+                        <summary class="duty-spot-action">Odobri izuzeće</summary>
+                        <form method="post" action="{% url 'temperature_duty_exempt' item.obligation_id %}" class="duty-exempt-form">
+                          {% csrf_token %}
+                          <input type="hidden" name="next" value="{{ request.path }}">
+                          <label class="duty-exempt-label">
+                            Razlog
+                            <select name="reason" class="input" required>
+                              <option value="temporarily_unused">Uređaj privremeno nije u upotrebi</option>
+                              <option value="removed">Uređaj uklonjen iz objekta</option>
+                              <option value="broken_relocated">Uređaj pokvaren i namirnice premeštene</option>
+                              <option value="other">Drugi opravdani razlog</option>
+                            </select>
+                          </label>
+                          <label class="duty-exempt-label">
+                            Obrazloženje
+                            <textarea name="detail" class="input" rows="2"></textarea>
+                          </label>
+                          <button type="submit" class="button button-ghost">Sačuvaj izuzeće</button>
+                        </form>
+                      </details>
+                    {% endif %}
+                  </li>
+                {% endfor %}
+              </ul>
+            </div>
+          {% endfor %}
+        </details>
+      {% endif %}
+    {% endif %}
+
+    {% if duty.action_label and duty.href and duty.state != 'missed' and duty.state != 'empty' %}
+      <a class="button duty-card-cta" href="{{ duty.href }}">{% if duty_detail %}{{ duty.action_label }}{% else %}{{ duty.compact_action_label|default:duty.action_label }}{% endif %}</a>
+    {% elif duty.state == 'complete' and duty.temps_url %}
+      <a class="button button-ghost duty-card-cta" href="{{ duty.temps_url }}">Pregled</a>
+    {% endif %}
+  {% endif %}
+</article>
+{% endwith %}

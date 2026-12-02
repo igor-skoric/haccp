@@ -1,7 +1,9 @@
 from django import forms
+from django.db.models import Q
 
 from accounts.models import User
-from ops.models import ColdSpot, GoodsReceiptLine, TemperatureReading
+from ops.models import ColdSpot, GoodsReceiptLine, TemperatureDutyObligation, TemperatureReading
+from organizations.models import Membership
 
 
 class TemperatureReadingForm(forms.Form):
@@ -39,6 +41,31 @@ class TemperatureReadingForm(forms.Form):
                 organization=organization,
                 is_active=True,
             )
+
+
+class TemperatureDutyExemptionForm(forms.Form):
+    """Dokumentovano izuzeće jedne TemperatureDutyObligation (B6)."""
+
+    reason = forms.ChoiceField(
+        label='Razlog izuzeća',
+        choices=TemperatureDutyObligation.ExemptionReason.choices,
+        widget=forms.Select(attrs={'class': 'input'}),
+    )
+    detail = forms.CharField(
+        label='Obrazloženje',
+        required=False,
+        widget=forms.Textarea(attrs={'class': 'input', 'rows': 2}),
+        help_text='Obavezno za „Drugi opravdani razlog“.',
+    )
+
+    def clean(self):
+        cleaned = super().clean()
+        reason = cleaned.get('reason')
+        detail = (cleaned.get('detail') or '').strip()
+        if reason == TemperatureDutyObligation.ExemptionReason.OTHER and not detail:
+            self.add_error('detail', 'Za drugi razlog upiši obrazloženje.')
+        cleaned['detail'] = detail
+        return cleaned
 
 
 class SpotTemperatureReadingForm(forms.Form):
@@ -115,6 +142,44 @@ class AlarmReactionForm(forms.Form):
     )
 
 
+class AlarmAdministrativeClosureForm(forms.Form):
+    """A2f: administrativno zatvaranje — nije temperaturna normalizacija."""
+
+    reason = forms.CharField(
+        label='Razlog zatvaranja',
+        widget=forms.Textarea(attrs={
+            'class': 'input',
+            'rows': 3,
+            'placeholder': 'npr. Trajno uklanjanje frižidera / zamena nepopravljive opreme…',
+        }),
+    )
+    food_disposition = forms.CharField(
+        label='Postupanje sa hranom',
+        widget=forms.Textarea(attrs={
+            'class': 'input',
+            'rows': 3,
+            'placeholder': 'Šta je urađeno sa hranom, ili obrazloženje ako hrane nije bilo…',
+        }),
+    )
+    actions_taken = forms.CharField(
+        label='Preduzete aktivnosti',
+        widget=forms.Textarea(attrs={
+            'class': 'input',
+            'rows': 3,
+            'placeholder': 'Koje mere su preduzete u vezi sa opremom i rizikom…',
+        }),
+    )
+    deactivate_spot = forms.BooleanField(
+        label='Deaktiviraj mernu poziciju (trajno povlačenje opreme)',
+        required=False,
+        widget=forms.CheckboxInput(attrs={'class': 'checkbox'}),
+        help_text=(
+            'Zatvara i ostale otvorene alarme na istoj poziciji, zatim deaktivira poziciju. '
+            'Koristi samo kada oprema više nije u upotrebi.'
+        ),
+    )
+
+
 class ReceivingVerifyForm(forms.Form):
     verifier_role = forms.CharField(
         label='Funkcija',
@@ -124,8 +189,10 @@ class ReceivingVerifyForm(forms.Form):
 
 
 class ReceivingCancelForm(forms.Form):
+    """Otkazivanje otvorenog prijema. Razlog je obavezan kada prijem ima stavke."""
+
     cancellation_reason = forms.CharField(
-        label='Razlog (opciono)',
+        label='Razlog otkazivanja',
         required=False,
         max_length=255,
         widget=forms.TextInput(attrs={
@@ -138,6 +205,18 @@ class ReceivingCancelForm(forms.Form):
         required=True,
         error_messages={'required': 'Potvrdi otkazivanje da nastaviš.'},
     )
+
+    def __init__(self, *args, require_reason=False, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.require_reason = bool(require_reason)
+        if self.require_reason:
+            self.fields['cancellation_reason'].required = True
+            self.fields['cancellation_reason'].error_messages['required'] = (
+                'Upiši razlog otkazivanja.'
+            )
+
+    def clean_cancellation_reason(self):
+        return (self.cleaned_data.get('cancellation_reason') or '').strip()
 
 
 class GoodsReceiptLineForm(forms.Form):
@@ -181,10 +260,20 @@ class GoodsReceiptLineForm(forms.Form):
 def _org_member_queryset(organization):
     if organization is None:
         return User.objects.none()
+    member_ids = Membership.objects.filter(
+        company_id=organization.company_id,
+        role__in=(
+            Membership.Role.OWNER,
+            Membership.Role.MANAGER,
+            Membership.Role.STAFF,
+        ),
+    ).filter(
+        Q(location__isnull=True) | Q(location_id=organization.pk)
+    ).values('user_id')
     return User.objects.filter(
-        organization=organization,
-        role__in=(User.Role.OWNER, User.Role.STAFF),
-    ).order_by('first_name', 'last_name', 'username')
+        Q(pk__in=member_ids) | Q(organization=organization),
+        role__in=(User.Role.OWNER, User.Role.MANAGER, User.Role.STAFF),
+    ).distinct().order_by('first_name', 'last_name', 'username')
 
 
 class CorrectiveDraftForm(forms.Form):

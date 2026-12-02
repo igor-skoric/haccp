@@ -1,5 +1,7 @@
 {% if task.href %}
   <a class="task-row {% if task.done %}is-done{% endif %} prio-{{ task.priority }}" href="{{ task.href }}">
+{% elif task.has_completion_detail %}
+  <button class="task-row {% if task.done %}is-done{% endif %} prio-{{ task.priority }}" type="button" data-open-modal="{{ task.detail_modal_id }}">
 {% else %}
   <div class="task-row {% if task.done %}is-done{% endif %} prio-{{ task.priority }} is-locked">
 {% endif %}
@@ -13,15 +15,51 @@
           {% if task.result_label %} · {{ task.result_label }}{% endif %}
           {% if task.receipt_label %} · {{ task.receipt_label }}{% endif %}
           {% if task.legacy_label %} · {{ task.legacy_label }}{% endif %}
+          {% if task.has_completion_detail %} · Pregled{% endif %}
         {% else %}
           Propušteno · Rok {{ task.period_end|date:"d.m.Y." }}
           {% if task.missed_handling_label %} · {{ task.missed_handling_label }}{% endif %}
         {% endif %}
       </span>
     </div>
-    <span class="task-when">{% if task.status == 'done' %}Završeno{% elif task.action_label %}{{ task.action_label }}{% else %}Propušteno{% endif %}</span>
+    <span class="task-when">{% if task.status == 'done' %}{% if task.has_completion_detail %}Detalji{% else %}Završeno{% endif %}{% elif task.action_label %}{{ task.action_label }}{% else %}Propušteno{% endif %}</span>
 {% if task.href %}
   </a>
+{% elif task.has_completion_detail %}
+  </button>
+  <dialog class="modal" id="{{ task.detail_modal_id }}" aria-labelledby="{{ task.detail_modal_id }}-title">
+    <div class="modal-card">
+      <header class="modal-head">
+        <h2 id="{{ task.detail_modal_id }}-title">{{ task.title }}</h2>
+        <p class="lede">
+          {% if task.moment_label %}{{ task.moment_label }}{% endif %}
+          {% if task.done_by_label %}{% if task.moment_label %} · {% endif %}{{ task.done_by_label }}{% endif %}
+        </p>
+      </header>
+      <div class="modal-body">
+        {% if task.completed_checklist %}
+          <p class="form-label">Checklista</p>
+          <ul class="task-completion-list">
+            {% for item in task.completed_checklist %}
+              <li class="{% if item.is_done %}is-done{% endif %}">
+                <span aria-hidden="true">{% if item.is_done %}✓{% else %}–{% endif %}</span>
+                {{ item.label }}
+              </li>
+            {% endfor %}
+          </ul>
+        {% endif %}
+        {% if task.completion_note %}
+          <p class="form-label"{% if task.completed_checklist %} style="margin-top: 0.85rem"{% endif %}>Napomena</p>
+          <p class="task-completion-note">{{ task.completion_note }}</p>
+        {% elif not task.completed_checklist %}
+          <p class="lede">Zadatak je potvrđen bez dodatnih stavki ili napomene.</p>
+        {% endif %}
+      </div>
+      <div class="modal-actions">
+        <button class="button button-ghost" type="button" data-close-modal>Zatvori</button>
+      </div>
+    </div>
+  </dialog>
 {% else %}
   </div>
 {% endif %}

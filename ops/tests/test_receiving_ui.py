@@ -93,9 +93,8 @@ class ReceivingUITests(TestCase):
         response = self.create_receipt()
         self.assertEqual(response.status_code, 302)
         receipt = GoodsReceipt.objects.get(organization=self.org)
-        self.assertTrue(
-            response.url.startswith(reverse('receiving_detail', args=[receipt.pk]))
-        )
+        self.assertIn(f'receiving={receipt.pk}', response.url)
+        self.assertIn(reverse('tasks'), response.url)
         self.assertEqual(receipt.status, GoodsReceipt.Status.OPEN)
         self.assertIsNotNone(receipt.task_occurrence_id)
         self.assertEqual(receipt.task_occurrence.cadence, 'event')
@@ -166,7 +165,7 @@ class ReceivingUITests(TestCase):
         self.assertContains(page, 'Ispravno')
         self.assertContains(page, 'Mila Radnik')
         self.assertNotContains(page, 'Završi prijem')
-        self.assertNotContains(page, 'Dodaj stavku')
+        self.assertNotContains(page, 'Dodaj sirovinu')
 
     def test_incomplete_complete_keeps_lines(self):
         self.create_receipt()
@@ -242,8 +241,8 @@ class ReceivingUITests(TestCase):
         self.assertEqual(bare.status_code, 403)
         self.assertEqual(GoodsReceipt.objects.count(), 0)
 
-        # /danas/ u ručnom režimu više nema CSRF forme za t1; token uzimamo sa /zadaci/.
-        page = csrf_client.get(reverse('tasks'))
+        # Token sa /prijem/ (ima CSRF formu); /zadaci/ više nema receiving panel.
+        page = csrf_client.get(reverse('receiving_list'))
         token = str(page.context['csrf_token'])
         with self.at_now():
             ok = csrf_client.post(
@@ -282,10 +281,52 @@ class ReceivingUITests(TestCase):
         ))
         with self.at_now():
             self.client.post(detail, {'action': 'complete'})
-        listing = self.client.get(reverse('receiving_list'))
+        listing = self.client.get(reverse('receiving_list') + '?tab=history')
         self.assertContains(listing, 'Neispravno')
         self.assertContains(listing, 'Mila Radnik')
         self.assertContains(listing, reverse('receiving_detail', args=[receipt.pk]))
         page = self.client.get(detail)
         self.assertContains(page, 'Neispravno')
         self.assertNotContains(page, 'name="action" value="complete"')
+
+    def test_session_gotovo_completes_receipt(self):
+        self.create_receipt()
+        receipt = GoodsReceipt.objects.get(organization=self.org)
+        detail = reverse('receiving_detail', args=[receipt.pk])
+        add = self.client.post(detail, {
+            **self.line_payload(),
+            'session': '1',
+            'next': 'tasks',
+        })
+        self.assertEqual(add.status_code, 302)
+        self.assertIn(f'receiving={receipt.pk}', add.url)
+
+        session_page = self.client.get(reverse('tasks') + f'?tab=active&receiving={receipt.pk}')
+        self.assertContains(session_page, 'Gotovo')
+        self.assertContains(session_page, 'name="action" value="complete"')
+        self.assertContains(session_page, 'Brašno T-500')
+
+        with self.at_now():
+            done = self.client.post(detail, {
+                'action': 'complete',
+                'session': '1',
+                'next': 'tasks',
+            })
+        self.assertEqual(done.status_code, 302)
+        self.assertNotIn('receiving=', done.url)
+        receipt.refresh_from_db()
+        self.assertEqual(receipt.status, GoodsReceipt.Status.DONE)
+
+    def test_session_gotovo_without_lines_stays_open(self):
+        self.create_receipt()
+        receipt = GoodsReceipt.objects.get(organization=self.org)
+        detail = reverse('receiving_detail', args=[receipt.pk])
+        response = self.client.post(detail, {
+            'action': 'complete',
+            'session': '1',
+            'next': 'tasks',
+        })
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(f'receiving={receipt.pk}', response.url)
+        receipt.refresh_from_db()
+        self.assertEqual(receipt.status, GoodsReceipt.Status.OPEN)

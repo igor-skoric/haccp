@@ -24,7 +24,7 @@
           {% endif %}
         </a>
       {% empty %}
-        {% include 'partials/_empty_state.html' with message='Nema dokumenata u ovoj grupi.' %}
+        {% include 'partials/_empty_state.html' with icon='file-text' title='Nema dokumenata u ovoj grupi.' description='Kada se dokumenti pojave za ovaj objekat, biće ovde.' %}
       {% endfor %}
     </div>
   </div>

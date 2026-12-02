@@ -78,13 +78,14 @@ class TemperatureDutyTests(TestCase):
         with self.at_now():
             home = self.client.get(reverse('today'))
             board = load_task_board(self.org, today=NOW.date(), from_key='today')
-        row = next(item for item in board['for_today'] if item['title'].startswith('Pregled temperatura'))
+        row = next(item for item in board['for_today'] if item.get('code') == 't1')
         self.assertFalse(row['can_confirm'])
-        self.assertEqual(row['action_label'], 'Unesi temperature')
-        self.assertIn('/temperature/', row['href'])
-        self.assertIn('OB-10 · 0/4 merenja', row['meta'])
+        self.assertEqual(row['title'], 'Dnevna kontrola temperatura')
+        self.assertIn(row['action_label'], {'Započni merenje', 'Nastavi merenje'})
+        self.assertTrue(row['href'])
+        self.assertIn('OB-10 · 0/4', row['meta'])
         self.assertEqual(home.context['duties_count'], 2)
-        self.assertContains(home, 'Unesi temperature')
+        self.assertContains(home, 'Dnevna kontrola temperatura')
         self.assertNotContains(home, reverse('task_done', args=[self.occurrence().pk]))
         denied = self.client.post(reverse('task_done', args=[self.occurrence().pk]), {'next': 'today'})
         self.assertEqual(denied.status_code, 302)
@@ -96,8 +97,8 @@ class TemperatureDutyTests(TestCase):
         self.measure(spots[:2])
         with self.at_now():
             board = load_task_board(self.org, today=NOW.date())
-        row = next(item for item in board['for_today'] if item['title'].startswith('Pregled temperatura'))
-        self.assertIn('OB-10 · 2/4 merenja', row['meta'])
+        row = next(item for item in board['for_today'] if item.get('code') == 't1')
+        self.assertIn('OB-10 · 2/4', row['meta'])
         self.assertFalse(row['can_confirm'])
         self.assertEqual(self.occurrence().status, TaskOccurrence.Status.OPEN)
 
@@ -110,7 +111,7 @@ class TemperatureDutyTests(TestCase):
             after = self.client.get(reverse('today'))
         self.assertEqual(after.context['duties_count'], 1)
         self.assertEqual(after.context['next_task']['title'], 'Higijena radnog prostora')
-        self.assertNotContains(after, 'Pregled temperatura vitrina')
+        self.assertNotContains(after, 'Dnevna kontrola temperatura')
 
     def test_out_of_range_still_counts_and_keeps_alarm_episode(self):
         spots = self.spots()
@@ -149,8 +150,8 @@ class TemperatureDutyTests(TestCase):
         self.assertEqual(self.occurrence().status, TaskOccurrence.Status.OPEN)
         with self.at_now():
             board = load_task_board(self.org, today=NOW.date())
-        row = next(item for item in board['for_today'] if item['title'].startswith('Pregled temperatura'))
-        self.assertIn('OB-10 · 0/4 merenja', row['meta'])
+        row = next(item for item in board['for_today'] if item.get('code') == 't1')
+        self.assertIn('OB-10 · 0/4', row['meta'])
         self.assertFalse(row['can_confirm'])
         self.assertEqual(self.occurrence().status, TaskOccurrence.Status.OPEN)
 
@@ -205,18 +206,18 @@ class TemperatureDutyTests(TestCase):
         self.assertEqual(past_row.done_by, self.staff)
         self.assertEqual(self.occurrence().status, TaskOccurrence.Status.DONE)
 
-    def test_iot_mode_keeps_confirm_without_auto_close(self):
+    def test_monitoring_toggle_does_not_allow_confirm_bypass(self):
+        """B2: nema org-wide IoT Potvrdi — t1 ostaje OPEN bez dokaza."""
         spot = self.spots()[0]
         spot.monitoring_enabled = True
         spot.save(update_fields=['monitoring_enabled'])
         with self.at_now():
             board = load_task_board(self.org, today=NOW.date())
-        row = next(item for item in board['for_today'] if item['title'].startswith('Pregled temperatura'))
-        self.assertTrue(row['can_confirm'])
-        self.assertEqual(row['action_label'], 'Potvrdi izvršenje')
-        self.assertIn('Senzorska merenja ne zatvaraju', row['confirm_note'])
+        row = next(item for item in board['for_today'] if item.get('code') == 't1')
+        self.assertFalse(row['can_confirm'])
+        self.assertIn(row['action_label'], {'Započni merenje', 'Nastavi merenje', 'Status očitavanja'})
         response = self.client.post(reverse('task_done', args=[self.occurrence().pk]), {'next': 'today'})
         self.assertEqual(response.status_code, 302)
         self.occurrence().refresh_from_db()
-        self.assertEqual(self.occurrence().status, TaskOccurrence.Status.DONE)
+        self.assertEqual(self.occurrence().status, TaskOccurrence.Status.OPEN)
         self.assertFalse(TemperatureReading.objects.filter(organization=self.org).exists())

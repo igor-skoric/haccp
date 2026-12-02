@@ -79,8 +79,10 @@ MIDDLEWARE = [
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'accounts.middleware.ImpersonationMiddleware',
+    'accounts.middleware.ViewAsReadOnlyMiddleware',
     'organizations.middleware.TenantMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
+    'organizations.archive_middleware.ArchiveReadOnlyMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
 
@@ -105,14 +107,48 @@ TEMPLATES = [
 WSGI_APPLICATION = 'haccp.wsgi.application'
 ASGI_APPLICATION = 'haccp.asgi.application'
 
-# SQLite i za lokalni i za početni cPanel deploy.
-_db_path = os.environ.get('DJANGO_DB_PATH', '').strip()
-DATABASES = {
-    'default': {
+def _database_from_env():
+    """Lokalni default: SQLite. Produkcija: DATABASE_URL ili HASAP_PG_* (ne test nalog)."""
+    database_url = os.environ.get('DATABASE_URL', '').strip()
+    if database_url.startswith('postgres://') or database_url.startswith('postgresql://'):
+        # Minimalan parser bez ekstra zavisnosti: postgresql://user:pass@host:port/dbname
+        from urllib.parse import unquote, urlparse
+
+        parsed = urlparse(database_url)
+        if not parsed.path or parsed.path == '/':
+            raise ImproperlyConfigured('DATABASE_URL mora uključivati ime baze.')
+        return {
+            'ENGINE': 'django.db.backends.postgresql',
+            'NAME': unquote(parsed.path.lstrip('/')),
+            'USER': unquote(parsed.username or ''),
+            'PASSWORD': unquote(parsed.password or ''),
+            'HOST': parsed.hostname or '',
+            'PORT': str(parsed.port or '5432'),
+            'CONN_MAX_AGE': int(os.environ.get('DJANGO_DB_CONN_MAX_AGE', '60') or '60'),
+            'OPTIONS': {'connect_timeout': 10},
+        }
+
+    pg_name = os.environ.get('HASAP_PG_NAME', '').strip()
+    if pg_name:
+        return {
+            'ENGINE': 'django.db.backends.postgresql',
+            'NAME': pg_name,
+            'USER': os.environ.get('HASAP_PG_USER', '').strip(),
+            'PASSWORD': os.environ.get('HASAP_PG_PASSWORD', '').strip(),
+            'HOST': os.environ.get('HASAP_PG_HOST', '127.0.0.1').strip() or '127.0.0.1',
+            'PORT': os.environ.get('HASAP_PG_PORT', '5432').strip() or '5432',
+            'CONN_MAX_AGE': int(os.environ.get('DJANGO_DB_CONN_MAX_AGE', '60') or '60'),
+            'OPTIONS': {'connect_timeout': 10},
+        }
+
+    db_path = os.environ.get('DJANGO_DB_PATH', '').strip()
+    return {
         'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': Path(_db_path) if _db_path else (BASE_DIR / 'db.sqlite3'),
+        'NAME': Path(db_path) if db_path else (BASE_DIR / 'db.sqlite3'),
     }
-}
+
+
+DATABASES = {'default': _database_from_env()}
 
 AUTH_PASSWORD_VALIDATORS = [
     {'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator'},
@@ -151,6 +187,9 @@ STORAGES = {
 }
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+
+# B8B: hard wipe HACCP istorije — samo eksplicitni test/dev cleanup, nikad DEBUG sam.
+HASAP_ALLOW_DESTRUCTIVE_WIPE = _env_flag('HASAP_ALLOW_DESTRUCTIVE_WIPE', '0')
 
 LOGIN_URL = 'login'
 LOGIN_REDIRECT_URL = 'today'

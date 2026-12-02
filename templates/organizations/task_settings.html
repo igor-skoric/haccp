@@ -3,60 +3,217 @@
 {% block title %}Zadaci · Podešavanja · HACCP{% endblock %}
 
 {% block content %}
-<section class="section">
+<section class="section task-settings-page">
   <div class="wrap narrow-read">
-    <h1>Zadaci</h1>
-    <p class="lede">Izmena dana ili vremena važi za naredne pojave. Već upisani rokovi ostaju.</p>
+    <header class="loc-detail-hero">
+      <p class="loc-detail-kicker">Podešavanja</p>
+      <h1 class="loc-detail-title">Zadaci</h1>
+      <p class="loc-detail-hint">Jedna lista za standardne i svoje zadatke lokala. Izmena ritma važi za naredne pojave.</p>
+    </header>
+
     {% if not rows %}
-      <p class="lede">Ovom objektu još nisu dodeljeni zadaci.</p>
-      <form method="post" class="stack-form" novalidate>
+      {% include 'partials/_empty_state.html' with icon='tasks' title='Još nema zadataka za ovaj objekat.' description='Dodaj svoj zadatak ili uvezi standardne iz kataloga.' cta_modal='add-custom-task' cta_label='Dodaj zadatak' class='task-settings-empty' %}
+      <form method="post" class="task-settings-assign" novalidate>
         {% csrf_token %}
         <input type="hidden" name="action" value="assign_catalog">
-        <button class="button" type="submit">Dodeli zadatke iz kataloga</button>
+        <button class="button button-ghost" type="submit">Uvezi standardne zadatke</button>
       </form>
+    {% else %}
+      <div class="page-header client-head task-settings-toolbar">
+        <div class="block-head" style="margin: 0; border: 0; padding: 0; flex: 1">
+          <h2>
+            Zadaci
+            <span class="loc-detail-count">{{ rows|length }}</span>
+          </h2>
+        </div>
+        <div class="client-actions">
+          <button class="button" type="button" data-open-modal="add-custom-task">
+            {% include 'partials/icon.html' with name='plus' css='btn-icon' %}
+            Dodaj zadatak
+          </button>
+          {% if not catalog_count %}
+            <form method="post" novalidate>
+              {% csrf_token %}
+              <input type="hidden" name="action" value="assign_catalog">
+              <button class="button button-ghost" type="submit">Uvezi standardne</button>
+            </form>
+          {% endif %}
+        </div>
+      </div>
+
+      <div class="loc-detail-list task-settings-list">
+        {% for row in rows %}
+          <article class="loc-detail-card task-setting-card{% if not row.task.enabled %} is-off{% endif %}">
+            <div class="loc-detail-card-main">
+              <strong class="loc-detail-card-title">{{ row.task.definition.title }}</strong>
+              <span class="loc-detail-card-meta">
+                {% if row.task.enabled %}Uključeno{% else %}Isključeno{% endif %}
+                · {{ row.meta }}
+                {% if row.is_custom %}
+                  · {{ row.note_label }}
+                {% endif %}
+                {% if row.checklist_count %} · {{ row.checklist_count }} stavki{% endif %}
+                {% if row.current_label %} · {{ row.current_label }}{% endif %}
+              </span>
+            </div>
+            <div class="loc-detail-card-actions">
+              <button
+                class="general-icon-btn"
+                type="button"
+                data-open-modal="{{ row.edit_modal_id }}"
+                aria-label="Izmeni {{ row.task.definition.title }}"
+                title="Izmeni"
+              >
+                {% include 'partials/icon.html' with name='pencil' css='btn-icon' %}
+              </button>
+              {% if row.is_custom %}
+                <button
+                  class="general-icon-btn is-danger"
+                  type="button"
+                  data-open-modal="{{ row.remove_modal_id }}"
+                  aria-label="Ukloni {{ row.task.definition.title }}"
+                  title="Ukloni"
+                >
+                  {% include 'partials/icon.html' with name='trash' css='btn-icon' %}
+                </button>
+              {% endif %}
+            </div>
+
+            {% if row.is_custom %}
+              <dialog class="modal" id="{{ row.edit_modal_id }}" aria-labelledby="{{ row.edit_modal_id }}-title"{% if row.form.errors %} data-open{% endif %}>
+                <div class="modal-card">
+                  <header class="modal-head">
+                    <h2 id="{{ row.edit_modal_id }}-title">Izmeni zadatak</h2>
+                    <p class="lede">Važi od {{ row.active_label }}</p>
+                  </header>
+                  <form method="post" class="modal-form" novalidate>
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="edit_custom">
+                    <input type="hidden" name="task" value="{{ row.task.pk }}">
+                    <div class="modal-body stack-form">
+                      {% include 'organizations/_custom_task_form_fields.html' with form=row.form %}
+                    </div>
+                    <div class="modal-actions">
+                      <button class="button" type="submit">Sačuvaj</button>
+                      <button class="button button-ghost" type="button" data-close-modal>Otkaži</button>
+                    </div>
+                  </form>
+                </div>
+              </dialog>
+
+              <dialog class="modal" id="{{ row.remove_modal_id }}" aria-labelledby="{{ row.remove_modal_id }}-title">
+                <div class="modal-card">
+                  <header class="modal-head">
+                    <h2 id="{{ row.remove_modal_id }}-title">Ukloni zadatak</h2>
+                  </header>
+                  <form method="post" class="modal-form">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="remove_custom">
+                    <input type="hidden" name="task" value="{{ row.task.pk }}">
+                    <div class="modal-body">
+                      <p class="lede">„{{ row.task.definition.title }}“ se gasi. Istorija izvršenja ostaje.</p>
+                    </div>
+                    <div class="modal-actions">
+                      <button class="button button-danger" type="submit">Ukloni</button>
+                      <button class="button button-ghost" type="button" data-close-modal>Otkaži</button>
+                    </div>
+                  </form>
+                </div>
+              </dialog>
+            {% else %}
+              <dialog class="modal" id="{{ row.edit_modal_id }}" aria-labelledby="{{ row.edit_modal_id }}-title"{% if row.form.errors %} data-open{% endif %}>
+                <div class="modal-card">
+                  <header class="modal-head">
+                    <h2 id="{{ row.edit_modal_id }}-title">{{ row.task.definition.title }}</h2>
+                    <p class="lede">{{ row.meta }} · Važi od {{ row.active_label }}</p>
+                  </header>
+                  <form method="post" class="modal-form" novalidate>
+                    {% csrf_token %}
+                    <input type="hidden" name="task" value="{{ row.task.pk }}">
+                    <div class="modal-body stack-form task-setting-fields">
+                      {{ row.form.non_field_errors }}
+                      <div class="form-row">
+                        <label class="check-line" for="{{ row.form.enabled.id_for_label }}">
+                          {{ row.form.enabled }}
+                          <span>{{ row.form.enabled.label }}</span>
+                        </label>
+                        {{ row.form.enabled.errors }}
+                      </div>
+                      {% if row.form.weekday %}
+                        <div class="form-row">
+                          <label for="{{ row.form.weekday.id_for_label }}">{{ row.form.weekday.label }}</label>
+                          {{ row.form.weekday }}
+                          {{ row.form.weekday.errors }}
+                        </div>
+                      {% endif %}
+                      {% if row.form.monthday %}
+                        <div class="form-row">
+                          <label for="{{ row.form.monthday.id_for_label }}">{{ row.form.monthday.label }}</label>
+                          {{ row.form.monthday }}
+                          {{ row.form.monthday.errors }}
+                        </div>
+                      {% endif %}
+                      {% if row.form.appear_time %}
+                        <div class="form-row">
+                          <label for="{{ row.form.appear_time.id_for_label }}">{{ row.form.appear_time.label }}</label>
+                          {{ row.form.appear_time }}
+                          {% if row.form.appear_time.help_text %}
+                            <span class="muted-inline">{{ row.form.appear_time.help_text }}</span>
+                          {% endif %}
+                          {{ row.form.appear_time.errors }}
+                        </div>
+                      {% endif %}
+                      <div class="form-row">
+                        <label for="{{ row.form.due_time.id_for_label }}">{{ row.form.due_time.label }}</label>
+                        {{ row.form.due_time }}
+                        {% if row.form.due_time.help_text %}
+                          <span class="muted-inline">{{ row.form.due_time.help_text }}</span>
+                        {% endif %}
+                        {{ row.form.due_time.errors }}
+                      </div>
+                      {% if row.form.checklist %}
+                        <div class="form-row">
+                          <label for="{{ row.form.checklist.id_for_label }}">{{ row.form.checklist.label }}</label>
+                          {{ row.form.checklist }}
+                          {% if row.form.checklist.help_text %}
+                            <span class="muted-inline">{{ row.form.checklist.help_text }}</span>
+                          {% endif %}
+                          {{ row.form.checklist.errors }}
+                        </div>
+                      {% endif %}
+                    </div>
+                    <div class="modal-actions">
+                      <button class="button" type="submit">Sačuvaj</button>
+                      <button class="button button-ghost" type="button" data-close-modal>Otkaži</button>
+                    </div>
+                  </form>
+                </div>
+              </dialog>
+            {% endif %}
+          </article>
+        {% endfor %}
+      </div>
     {% endif %}
-    {% for row in rows %}
-      <form method="post" class="task-setting" novalidate>
-        {% csrf_token %}
-        <input type="hidden" name="task" value="{{ row.task.pk }}">
-        <div>
-          <h2>{{ row.task.definition.title }}</h2>
-          <p class="task-setting-meta">{{ row.meta }}</p>
-          <p class="task-setting-meta">Važi od {{ row.active_label }}</p>
-          {% if row.current_label %}
-            <p class="task-setting-meta">{{ row.current_label }}</p>
-          {% endif %}
-        </div>
-        {{ row.form.non_field_errors }}
-        <div class="task-setting-fields">
-          <label class="check-line" for="{{ row.form.enabled.id_for_label }}">
-            {{ row.form.enabled }}
-            <span>{{ row.form.enabled.label }}</span>
-          </label>
-          {{ row.form.enabled.errors }}
-          {% if row.form.weekday %}
-            <div>
-              <label for="{{ row.form.weekday.id_for_label }}">{{ row.form.weekday.label }}</label>
-              {{ row.form.weekday }}
-              {{ row.form.weekday.errors }}
-            </div>
-          {% endif %}
-          {% if row.form.monthday %}
-            <div>
-              <label for="{{ row.form.monthday.id_for_label }}">{{ row.form.monthday.label }}</label>
-              {{ row.form.monthday }}
-              {{ row.form.monthday.errors }}
-            </div>
-          {% endif %}
-          <div>
-            <label for="{{ row.form.due_time.id_for_label }}">{{ row.form.due_time.label }}</label>
-            {{ row.form.due_time }}
-            {{ row.form.due_time.errors }}
+
+    <dialog class="modal" id="add-custom-task" aria-labelledby="add-custom-task-title"{% if add_custom_form.errors %} data-open{% endif %}>
+      <div class="modal-card">
+        <header class="modal-head">
+          <h2 id="add-custom-task-title">Novi zadatak</h2>
+          <p class="lede">Važi samo za ovaj objekat i ulazi u isti pregled i izvršenje kao ostali zadaci.</p>
+        </header>
+        <form method="post" class="modal-form" novalidate>
+          {% csrf_token %}
+          <input type="hidden" name="action" value="add_custom">
+          <div class="modal-body stack-form">
+            {% include 'organizations/_custom_task_form_fields.html' with form=add_custom_form %}
           </div>
-          <button class="button" type="submit">Sačuvaj</button>
-        </div>
-      </form>
-    {% endfor %}
+          <div class="modal-actions">
+            <button class="button" type="submit">Dodaj</button>
+            <button class="button button-ghost" type="button" data-close-modal>Otkaži</button>
+          </div>
+        </form>
+      </div>
+    </dialog>
   </div>
 </section>
 {% endblock %}

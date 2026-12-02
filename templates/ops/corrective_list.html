@@ -63,11 +63,11 @@
       {% include 'partials/_pager.html' with page_obj=page_obj tab='closed' %}
     {% else %}
       {% if corrective_tab == 'executed' %}
-        {% include 'partials/_empty_state.html' with message='Nema mera za proveru.' %}
+        {% include 'partials/_empty_state.html' with icon='check' title='Nema mera za proveru.' description='Kada mera čeka verifikaciju, pojaviće se ovde.' %}
       {% elif corrective_tab == 'closed' %}
-        {% include 'partials/_empty_state.html' with message='Još nema zatvorenih naloga.' %}
+        {% include 'partials/_empty_state.html' with icon='file-text' title='Još nema zatvorenih naloga.' description='Zatvorene korektivne mere pojaviće se ovde.' %}
       {% else %}
-        {% include 'partials/_empty_state.html' with message='Nema otvorenih korektivnih mera.' %}
+        {% include 'partials/_empty_state.html' with icon='alert' title='Nema otvorenih korektivnih mera.' description='OB-01 je formalni nalog. Terenska reakcija na alarm evidentira se na stranici Alerti, ne ovde.' %}
       {% endif %}
     {% endif %}
   </div>

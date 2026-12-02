@@ -1,0 +1,33 @@
+{% extends 'base.html' %}
+
+{% block title %}Dokumenti · Klijenti · HACCP{% endblock %}
+
+{% block content %}
+<section class="section">
+  <div class="wrap narrow-read">
+    <div class="page-header client-head">
+      <div>
+        <h1>Dokumenti</h1>
+        <p class="lede">Katalog šablona (samo pregled). Puna administracija kataloga i uključivanje po objektu stiže kasnije.</p>
+      </div>
+    </div>
+
+    <div class="settings-list">
+      {% for doc in templates %}
+        <div class="settings-company">
+          <span class="row-main">
+            {% include 'partials/icon.html' with name='file-text' %}
+            <strong>{{ doc.code }} · {{ doc.title }}</strong>
+          </span>
+          <span>
+            {{ doc.get_kind_display }}
+            {% if doc.is_fixed %} · fiksno{% else %} · prilagodljivo{% endif %}
+          </span>
+        </div>
+      {% empty %}
+        {% include 'partials/_empty_state.html' with icon='file-text' title='Katalog je prazan' description='Šabloni dokumenata još nisu uvezeni.' %}
+      {% endfor %}
+    </div>
+  </div>
+</section>
+{% endblock %}

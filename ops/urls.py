@@ -11,6 +11,11 @@ urlpatterns = [
         views.temperature_spot_history,
         name='temperature_spot_history',
     ),
+    path(
+        'temperature/obaveza/<int:pk>/izuzmi/',
+        views.temperature_duty_exempt,
+        name='temperature_duty_exempt',
+    ),
     path('alerti/', views.alerts, name='alerts'),
     path('alerti/epizoda/<int:pk>/', views.alarm_episode_detail, name='alarm_episode_detail'),
     path(
@@ -22,6 +27,16 @@ urlpatterns = [
         'alerti/epizoda/<int:pk>/reakcija/',
         views.alarm_episode_react,
         name='alarm_episode_react',
+    ),
+    path(
+        'alerti/epizoda/<int:pk>/korektivna/',
+        views.alarm_episode_create_corrective,
+        name='alarm_episode_create_corrective',
+    ),
+    path(
+        'alerti/epizoda/<int:pk>/administrativno-zatvori/',
+        views.alarm_episode_admin_close,
+        name='alarm_episode_admin_close',
     ),
     path('zadaci/', views.tasks_page, name='tasks'),
     path(
@@ -40,6 +55,7 @@ urlpatterns = [
         name='missed_task_review',
     ),
     path('danas/zadatak/<int:pk>/', views.task_done, name='task_done'),
+    path('zadaci/<int:pk>/', views.task_detail, name='task_detail'),
     path(
         'zadaci/higijena-periodicna/<int:pk>/',
         views.hygiene_periodic_done,
@@ -53,6 +69,11 @@ urlpatterns = [
     path('prijem/otvoreni/', views.receiving_open, name='receiving_open'),
     path('prijem/novi/', views.receiving_create, name='receiving_create'),
     path('prijem/<int:pk>/', views.receiving_detail, name='receiving_detail'),
+    path(
+        'prijem/<int:pk>/korektivna/',
+        views.receiving_create_corrective,
+        name='receiving_create_corrective',
+    ),
     path('korektivne/', views.corrective_list, name='corrective_list'),
     path('korektivne/nova/', views.corrective_create, name='corrective_create'),
     path('korektivne/<int:pk>/', views.corrective_detail, name='corrective_detail'),

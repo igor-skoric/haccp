@@ -398,12 +398,15 @@ class SchedulingTests(TestCase):
         )
         limited.industries.add(Industry.objects.get(code='proizvodnja'))
         form = RegistrationForm(data={
-            'organization_name': 'Nova pekara',
+            'company_name': 'Nova pekara',
+            'location_name': 'Centar',
+            'address': 'Glavna 1',
             'industry': self.industry.pk,
             'first_name': 'Iva',
             'last_name': 'Vlasnik',
             'username': 'iva-nova',
             'email': 'iva@example.com',
+            'phone': '064 111 2222',
             'password1': 'Sigurna-lozinka-1',
             'password2': 'Sigurna-lozinka-1',
         })

@@ -1,0 +1,75 @@
+<article class="loc-detail-card loc-detail-card-member">
+  <div class="users-card-main">
+    <span class="account-avatar account-avatar-sm" aria-hidden="true">{{ row.initials }}</span>
+    <div class="loc-detail-card-main">
+      <strong class="loc-detail-card-title">{{ row.display_name }}</strong>
+      <span class="loc-detail-card-meta">
+        {{ row.role_label }} · {{ row.scope_label }}
+        {% if row.user.username %} · {{ row.user.username }}{% endif %}
+      </span>
+    </div>
+  </div>
+  {% if can_manage_users and row.edit_form %}
+    <div class="loc-detail-card-actions">
+      <button
+        class="general-icon-btn"
+        type="button"
+        data-open-modal="{{ row.edit_modal_id }}"
+        aria-label="Izmeni {{ row.display_name }}"
+        title="Izmeni"
+      >
+        {% include 'partials/icon.html' with name='pencil' css='btn-icon' %}
+      </button>
+      <button
+        class="general-icon-btn is-danger"
+        type="button"
+        data-open-modal="{{ row.remove_modal_id }}"
+        aria-label="Ukloni {{ row.display_name }}"
+        title="Ukloni"
+      >
+        {% include 'partials/icon.html' with name='trash' css='btn-icon' %}
+      </button>
+    </div>
+
+    <dialog class="modal" id="{{ row.edit_modal_id }}" aria-labelledby="{{ row.edit_modal_id }}-title"{% if row.edit_form.errors %} data-open{% endif %}>
+      <div class="modal-card">
+        <header class="modal-head">
+          <h2 id="{{ row.edit_modal_id }}-title">Izmeni korisnika</h2>
+          <p class="lede">{{ row.user.username }}</p>
+        </header>
+        <form method="post" class="modal-form" novalidate>
+          {% csrf_token %}
+          <input type="hidden" name="action" value="edit_member">
+          <input type="hidden" name="user_id" value="{{ row.user.pk }}">
+          <div class="modal-body stack-form">
+            {% include 'organizations/_member_form_fields.html' with form=row.edit_form %}
+          </div>
+          <div class="modal-actions">
+            <button class="button" type="submit">Sačuvaj</button>
+            <button class="button button-ghost" type="button" data-close-modal>Otkaži</button>
+          </div>
+        </form>
+      </div>
+    </dialog>
+
+    <dialog class="modal" id="{{ row.remove_modal_id }}" aria-labelledby="{{ row.remove_modal_id }}-title">
+      <div class="modal-card">
+        <header class="modal-head">
+          <h2 id="{{ row.remove_modal_id }}-title">Ukloni korisnika</h2>
+        </header>
+        <form method="post" class="modal-form">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="remove_member">
+          <input type="hidden" name="user_id" value="{{ row.user.pk }}">
+          <div class="modal-body">
+            <p class="lede">Da li si siguran? {{ row.display_name }} gubi pristup firmi {{ company.name }}.</p>
+          </div>
+          <div class="modal-actions">
+            <button class="button button-danger" type="submit">Ukloni</button>
+            <button class="button button-ghost" type="button" data-close-modal>Otkaži</button>
+          </div>
+        </form>
+      </div>
+    </dialog>
+  {% endif %}
+</article>

@@ -1,0 +1,67 @@
+{% extends 'base.html' %}
+
+{% block title %}Lokacije · Podešavanja · HACCP{% endblock %}
+
+{% block content %}
+<section class="section">
+  <div class="wrap">
+    <div class="page-header client-head">
+      <div>
+        <h1>Lokacije</h1>
+        {% if company %}<p class="lede">{{ company.name }}</p>{% endif %}
+      </div>
+      {% if location_form and locations_tab == 'active' %}
+        <div class="client-actions">
+          <button class="button" type="button" data-open-modal="add-location">
+            {% include 'partials/icon.html' with name='plus' css='btn-icon' %}
+            Dodaj lokaciju
+          </button>
+        </div>
+      {% endif %}
+    </div>
+
+    <nav class="filter-tabs tabs-cols-2" aria-label="Status lokacija">
+      <a class="filter-tab{% if locations_tab == 'active' %} is-on{% endif %}" href="?tab=active">Aktivni</a>
+      <a class="filter-tab{% if locations_tab == 'archived' %} is-on{% endif %}" href="?tab=archived">Arhivirani</a>
+    </nav>
+
+    <div class="settings-list">
+      {% for loc in locations %}
+        {% if loc.pk in open_ids %}
+          <a href="{% url 'settings_location_detail' loc.pk %}"{% if request.tenant and request.tenant.pk == loc.pk %} class="is-on"{% endif %}>
+            <span class="row-main">
+              {% include 'partials/icon.html' with name='pin' %}
+              <strong>{{ loc.name }}</strong>
+            </span>
+            {% if locations_tab == 'archived' %}
+              <span>
+                {{ loc.archived_at|date:"d.m.Y." }}
+                {% if loc.archive_reason %}· {{ loc.archive_reason|truncatechars:48 }}{% endif %}
+              </span>
+            {% else %}
+              <span>{{ loc.address|default:loc.industry.name }}</span>
+            {% endif %}
+          </a>
+        {% else %}
+          <div class="settings-company">
+            <span class="row-main">
+              {% include 'partials/icon.html' with name='pin' %}
+              <span>{{ loc.name }}</span>
+            </span>
+            <strong>{{ loc.address|default:loc.industry.name }}</strong>
+          </div>
+        {% endif %}
+      {% empty %}
+        {% if locations_tab == 'archived' %}
+          {% include 'partials/_empty_state.html' with icon='archive' title='Nema arhiviranih objekata.' description='Arhivirani objekti ostaju ovde radi pregleda istorije.' %}
+        {% else %}
+          {% include 'partials/_empty_state.html' with icon='pin' title='Nema aktivnih lokacija.' description='Dodaj lokaciju da započneš rad.' %}
+        {% endif %}
+      {% endfor %}
+    </div>
+    {% if location_form and locations_tab == 'active' %}
+      {% include 'organizations/_object_modal.html' with form=location_form modal_id='add-location' title='Nova lokacija' action='add_location' submit_label='Dodaj' note='Naziv, adresa i delatnost. Vlasnik firme već važi za novu lokaciju.' %}
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

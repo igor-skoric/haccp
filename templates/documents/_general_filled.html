@@ -20,9 +20,7 @@
         <input type="hidden" name="document_id" value="{{ document.pk }}">
         <label class="general-icon-btn general-file-btn" title="Izmeni">
           <span class="sr-only">Izmeni</span>
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M4 20h4L18.5 9.5l-4-4L4 16v4zM13.5 6.5l4 4"/>
-          </svg>
+          {% include 'partials/icon.html' with name='pencil' css='ui-icon' %}
           <input type="file" name="file" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx" required onchange="this.form.requestSubmit()">
         </label>
       </form>
@@ -34,20 +32,22 @@
       title="Preuzmi"
       aria-label="Preuzmi"
     >
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 4v11M8.5 11.5 12 15l3.5-3.5M5 19h14"/>
-      </svg>
+      {% include 'partials/icon.html' with name='download' css='ui-icon' %}
     </a>
 
     {% if writable %}
-      <form method="post" class="general-upload-inline" onsubmit="return confirm('Obrisati ovaj dokument?');">
+      <form
+        method="post"
+        class="general-upload-inline"
+        data-confirm-title="Obriši dokument"
+        data-confirm-action="Obriši"
+        data-confirm="Obrisati ovaj dokument?"
+      >
         {% csrf_token %}
         <input type="hidden" name="action" value="delete">
         <input type="hidden" name="document_id" value="{{ document.pk }}">
         <button class="general-icon-btn is-danger" type="submit" title="Obriši" aria-label="Obriši">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M5 7h14M10 7V5h4v2M8 7l1 12h6l1-12"/>
-          </svg>
+          {% include 'partials/icon.html' with name='trash' css='ui-icon' %}
         </button>
       </form>
     {% endif %}

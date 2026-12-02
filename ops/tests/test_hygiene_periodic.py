@@ -70,20 +70,23 @@ class HygienePeriodicCatalogTests(TestCase):
                 t4.enabled = True
                 t4.save()
 
-    def test_definitions_assigned_with_line_codes(self):
+    def test_definitions_assigned_as_confirm_checklist(self):
         ensure_periodic_hygiene_definitions()
         weekly = TaskDefinition.objects.get(code=WEEKLY_HYGIENE_CODE)
         monthly = TaskDefinition.objects.get(code=MONTHLY_HYGIENE_CODE)
-        self.assertEqual(weekly.kind, TaskDefinition.Kind.RECORD)
+        self.assertEqual(weekly.kind, TaskDefinition.Kind.CONFIRM)
         self.assertEqual(weekly.cadence, TaskDefinition.Cadence.WEEKLY)
-        self.assertEqual(weekly.record_key, 'hygiene')
-        self.assertEqual(weekly.hygiene_line_code, 'hladnjaci')
+        self.assertEqual(weekly.record_key, '')
+        self.assertEqual(weekly.hygiene_line_code, '')
         self.assertEqual(weekly.weekday, 4)
-        self.assertEqual(weekly.document.code, 'OB-11')
+        self.assertIsNone(weekly.document_id)
+        self.assertTrue(weekly.checklist_items.filter(organization__isnull=True).exists())
         self.assertEqual(monthly.cadence, TaskDefinition.Cadence.MONTHLY)
-        self.assertEqual(monthly.hygiene_line_code, 'prostor')
+        self.assertEqual(monthly.kind, TaskDefinition.Kind.CONFIRM)
+        self.assertEqual(monthly.hygiene_line_code, '')
         self.assertEqual(monthly.monthday, 1)
-        self.assertEqual(monthly.document.code, 'OB-11')
+        self.assertIsNone(monthly.document_id)
+        self.assertTrue(monthly.checklist_items.filter(organization__isnull=True).exists())
 
     def test_cutover_preserves_t4_history_and_avoids_overlap(self):
         t4 = OrganizationTask.objects.get(organization=self.org, definition__code=T4_CODE)
@@ -306,7 +309,8 @@ class HygienePeriodicCatalogTests(TestCase):
         for row in board['for_today']:
             if row.get('is_hygiene_periodic'):
                 self.assertTrue(row['current'])
-                self.assertTrue(row.get('can_complete_periodic'))
+                self.assertFalse(row.get('can_complete_periodic'))
+                self.assertTrue(row.get('href'))
 
         self.client.force_login(self.staff)
         with patch('ops.task_board.timezone.now', return_value=datetime(2026, 11, 2, 12, 0, tzinfo=BELGRADE)):
@@ -315,4 +319,4 @@ class HygienePeriodicCatalogTests(TestCase):
         self.assertGreaterEqual(home.context['duties_count'], 2)
         self.assertContains(tasks, 'Nedeljna higijena rashladnih')
         self.assertContains(tasks, 'Mesečna generalna higijena')
-        self.assertContains(tasks, 'Označi urađeno')
+        self.assertNotContains(tasks, 'Označi urađeno')

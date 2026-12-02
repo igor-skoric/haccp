@@ -1,1 +1,37 @@
-<p class="lede alerts-empty">{{ message }}</p>
+{% comment %}
+Reusable empty state.
+Params: title/message, description, icon (default inbox),
+cta_url/cta_label, cta_modal/cta_label (button opens modal),
+secondary_url/secondary_label, class.
+{% endcomment %}
+<div class="empty-state{% if class %} {{ class }}{% endif %}">
+  <div class="empty-state-visual" aria-hidden="true">
+    {% if icon %}
+      {% include 'partials/icon.html' with name=icon css='empty-state-icon' %}
+    {% else %}
+      {% include 'partials/icon.html' with name='inbox' css='empty-state-icon' %}
+    {% endif %}
+  </div>
+  {% firstof title message as empty_title %}
+  {% if empty_title %}
+    <h2 class="empty-state-title">{{ empty_title }}</h2>
+  {% endif %}
+  {% if description %}
+    <p class="empty-state-desc">{{ description }}</p>
+  {% endif %}
+  {% if cta_modal and cta_label or cta_url and cta_label or secondary_url and secondary_label %}
+    <div class="empty-state-actions">
+      {% if cta_modal and cta_label %}
+        <button class="button" type="button" data-open-modal="{{ cta_modal }}">
+          {% include 'partials/icon.html' with name='plus' css='btn-icon' %}
+          {{ cta_label }}
+        </button>
+      {% elif cta_url and cta_label %}
+        <a class="button" href="{{ cta_url }}">{{ cta_label }}</a>
+      {% endif %}
+      {% if secondary_url and secondary_label %}
+        <a class="quiet-link empty-state-secondary" href="{{ secondary_url }}">{{ secondary_label }}</a>
+      {% endif %}
+    </div>
+  {% endif %}
+</div>
