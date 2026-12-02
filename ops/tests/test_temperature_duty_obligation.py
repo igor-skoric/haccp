@@ -18,7 +18,11 @@ from ops.temperature_duty import (
     list_temperature_duty_obligations,
     sync_temperature_duty_obligation_for_spot,
 )
-from ops.temperatures import create_measurement_position, ensure_cold_spots
+from ops.temperatures import (
+    create_measurement_position,
+    ensure_cold_spots,
+    seed_default_cold_spots,
+)
 from organizations.models import Industry, Organization
 from organizations.rooms import ensure_room
 
@@ -307,12 +311,21 @@ class TemperatureDutyObligationTests(TestCase):
         self.assertEqual([row.pk for row in before], [row.pk for row in after])
         self.assertEqual(after[0].cold_spot_id, spots[0].pk)
 
-    def test_ensure_cold_spots_seeds_obligations(self):
+    def test_ensure_cold_spots_does_not_seed(self):
         ensure_occurrences(self.org, today=TODAY)
         with self.at(NOW):
             with patch('ops.temperatures.timezone.now', return_value=NOW):
                 with patch('ops.temperature_duty.timezone.now', return_value=NOW):
                     spots = ensure_cold_spots(self.org)
+        self.assertEqual(spots, [])
+        self.assertEqual(list_temperature_duty_obligations(self.org, TODAY), [])
+
+    def test_seed_default_cold_spots_seeds_obligations(self):
+        ensure_occurrences(self.org, today=TODAY)
+        with self.at(NOW):
+            with patch('ops.temperatures.timezone.now', return_value=NOW):
+                with patch('ops.temperature_duty.timezone.now', return_value=NOW):
+                    spots = seed_default_cold_spots(self.org)
         self.assertEqual(len(spots), 4)
         rows = list_temperature_duty_obligations(self.org, TODAY)
         self.assertEqual(len(rows), 4)

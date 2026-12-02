@@ -12,7 +12,7 @@ from accounts.models import User
 from ops.alarm_episodes import episode_card, record_alarm_reaction
 from ops.models import AlarmEpisode
 from ops.scheduling import BELGRADE
-from ops.temperatures import ensure_cold_spots, record_temperature
+from ops.temperatures import seed_default_cold_spots, record_temperature
 from organizations.models import Industry, Organization, OrganizationSettings
 
 NOW = datetime(2026, 11, 20, 12, 0, tzinfo=BELGRADE)
@@ -34,7 +34,7 @@ class A2bAlarmTerminologyTests(TestCase):
             organization=cls.org,
             role=User.Role.STAFF,
         )
-        ensure_cold_spots(cls.org)
+        seed_default_cold_spots(cls.org)
         cls.spot = cls.org.cold_spots.order_by('sort_order', 'pk').first()
 
     def setUp(self):

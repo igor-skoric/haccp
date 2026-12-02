@@ -27,7 +27,7 @@ from ops.models import (
 )
 from ops.temperatures import open_alerts, unified_alerts_board
 from ops.scheduling import assign_organization_tasks, ensure_occurrences
-from ops.temperatures import ensure_cold_spots, record_temperature, update_cold_spot_config
+from ops.temperatures import seed_default_cold_spots, record_temperature, update_cold_spot_config
 from organizations.models import Industry, Organization, OrganizationSettings
 
 BELGRADE = ZoneInfo('Europe/Belgrade')
@@ -76,8 +76,8 @@ class ManualEpisodeBackfillPlanTests(TestCase):
             organization=cls.other,
             role=User.Role.STAFF,
         )
-        ensure_cold_spots(cls.org)
-        ensure_cold_spots(cls.other)
+        seed_default_cold_spots(cls.org)
+        seed_default_cold_spots(cls.other)
         assign_organization_tasks(cls.org, on_date=NOW.date())
         ensure_occurrences(cls.org, today=NOW.date())
         cls.spot_a, cls.spot_b = list(

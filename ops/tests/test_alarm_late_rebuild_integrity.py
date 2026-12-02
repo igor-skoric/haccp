@@ -35,7 +35,7 @@ from ops.models import (
     ColdSpot,
     MeasurementParameter,
 )
-from ops.temperatures import ensure_cold_spots, update_cold_spot_config
+from ops.temperatures import seed_default_cold_spots, update_cold_spot_config
 from organizations.models import Industry, Organization, OrganizationSettings
 
 BELGRADE = ZoneInfo('Europe/Belgrade')
@@ -69,7 +69,7 @@ class _AlarmLateFixtures:
             organization=org,
             role=User.Role.STAFF,
         )
-        ensure_cold_spots(org)
+        seed_default_cold_spots(org)
         spot = ColdSpot.objects.filter(organization=org).order_by('pk').first()
         update_cold_spot_config(
             org, owner, spot,
@@ -375,7 +375,7 @@ class AlarmLateCategoryAndIdempotencyTests(TestCase, _AlarmLateFixtures):
             organization=cls.org_b,
             role=User.Role.OWNER,
         )
-        ensure_cold_spots(cls.org_b)
+        seed_default_cold_spots(cls.org_b)
         cls.spot_b = ColdSpot.objects.filter(organization=cls.org_b).order_by('pk').first()
         update_cold_spot_config(
             cls.org_b, cls.owner_b, cls.spot_b,

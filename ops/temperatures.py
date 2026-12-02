@@ -129,22 +129,15 @@ def create_measurement_position(
     return spot
 
 
-def ensure_cold_spots(organization):
+def seed_default_cold_spots(organization):
+    """Eksplicitni seed 4 podrazumevane pozicije — samo za testove/demo, ne za runtime."""
     if organization is None:
         return []
-    if getattr(organization, 'is_archived', False):
-        return list(
-            ColdSpot.objects
-            .filter(organization=organization, is_active=True)
-            .select_related('room')
-            .order_by('sort_order', 'pk')
-        )
     from ops.cold_spot_config import (
         diff_snapshots,
         record_configuration_event,
         snapshot_cold_spot,
     )
-
     for group_name, label, sort_order in DEFAULT_SPOTS:
         room = ensure_room(organization, group_name)
         with transaction.atomic():
@@ -188,12 +181,21 @@ def ensure_cold_spots(organization):
                         reason='Usklađivanje prostorije podrazumevane pozicije',
                         source=ColdSpotConfigurationEvent.Source.SYSTEM,
                     )
+    return ensure_cold_spots(organization)
+
+
+def ensure_cold_spots(organization):
+    """Vrati aktivne merne pozicije. Ne kreira podrazumevane — objekat kreće od nule."""
+    if organization is None:
+        return []
     spots = list(
         ColdSpot.objects
         .filter(organization=organization, is_active=True)
         .select_related('room')
         .order_by('sort_order', 'pk')
     )
+    if getattr(organization, 'is_archived', False):
+        return spots
     from ops.temperature_duty import ensure_temperature_duty_obligations
     ensure_temperature_duty_obligations(organization)
     return spots

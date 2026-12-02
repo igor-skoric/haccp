@@ -29,7 +29,7 @@ from ops.models import (
 )
 from ops.scheduling import BELGRADE, assign_organization_tasks, ensure_occurrences
 from ops.task_board import HISTORY_PAGE_SIZE, load_tasks_screen
-from ops.temperatures import ensure_cold_spots, record_temperature, update_cold_spot_config
+from ops.temperatures import seed_default_cold_spots, record_temperature, update_cold_spot_config
 from organizations.models import Industry, Organization, OrganizationSettings
 
 NOW = datetime(2026, 10, 16, 8, 0, tzinfo=BELGRADE)
@@ -86,7 +86,7 @@ class MissedTaskHandlingTests(TestCase):
         )
         assign_organization_tasks(self.org, on_date=NOW.date())
         assign_organization_tasks(self.other, on_date=NOW.date())
-        ensure_cold_spots(self.org)
+        seed_default_cold_spots(self.org)
         self.spot = self.org.cold_spots.order_by('pk').first()
         self.occurrence = self._make_missed(self.org)
         self.other_occurrence = self._make_missed(self.other)

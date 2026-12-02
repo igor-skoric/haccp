@@ -16,7 +16,7 @@ from ops.alarm_episodes import (
 )
 from ops.models import AlarmEpisode, AlarmEpisodeReaction, AlarmObservation, ColdSpot, TemperatureReading
 from ops.scheduling import assign_organization_tasks, ensure_occurrences
-from ops.temperatures import ensure_cold_spots, record_temperature, update_cold_spot_config
+from ops.temperatures import seed_default_cold_spots, record_temperature, update_cold_spot_config
 from organizations.models import Industry, Organization, OrganizationSettings
 
 BELGRADE = ZoneInfo('Europe/Belgrade')
@@ -65,8 +65,8 @@ class ManualAlarmEpisodeTests(TestCase):
             organization=cls.other,
             role=User.Role.STAFF,
         )
-        ensure_cold_spots(cls.org)
-        ensure_cold_spots(cls.other)
+        seed_default_cold_spots(cls.org)
+        seed_default_cold_spots(cls.other)
         assign_organization_tasks(cls.org, on_date=NOW.date())
         ensure_occurrences(cls.org, today=NOW.date())
         cls.spot_a, cls.spot_b = list(
@@ -395,7 +395,7 @@ class ManualAlarmEpisodeConcurrencyTests(TransactionTestCase):
             organization=self.org,
             role=User.Role.STAFF,
         )
-        ensure_cold_spots(self.org)
+        seed_default_cold_spots(self.org)
         self.spot = ColdSpot.objects.filter(organization=self.org).order_by('pk').first()
 
     def test_parallel_manual_inserts_one_episode(self):

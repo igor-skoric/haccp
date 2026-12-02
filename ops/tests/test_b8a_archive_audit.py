@@ -17,7 +17,7 @@ from ops.models import (
     TemperatureReading,
 )
 from ops.scheduling import BELGRADE, assign_organization_tasks, ensure_occurrences
-from ops.temperatures import ensure_cold_spots, record_temperature
+from ops.temperatures import seed_default_cold_spots, record_temperature
 from organizations.models import Company, Industry, Organization
 from organizations.rooms import ensure_room
 
@@ -57,7 +57,7 @@ class B8AArchiveAuditBase(TestCase):
         )
         assign_organization_tasks(self.org, on_date=TODAY)
         with patch('django.utils.timezone.now', return_value=NOW):
-            ensure_cold_spots(self.org)
+            seed_default_cold_spots(self.org)
         ensure_occurrences(self.org, today=TODAY)
 
     def spots(self):

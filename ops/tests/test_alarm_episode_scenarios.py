@@ -25,7 +25,7 @@ from ops.models import (
     ColdSpot,
     MeasurementParameter,
 )
-from ops.temperatures import ensure_cold_spots, record_temperature, update_cold_spot_config
+from ops.temperatures import seed_default_cold_spots, record_temperature, update_cold_spot_config
 from organizations.models import Industry, Organization, OrganizationSettings
 
 BELGRADE = ZoneInfo('Europe/Belgrade')
@@ -57,8 +57,8 @@ class AlarmEpisodeScenarioTests(TestCase):
             username='sc-owner-b', password='test-pass',
             organization=cls.org_b, role=User.Role.OWNER,
         )
-        ensure_cold_spots(cls.org)
-        ensure_cold_spots(cls.org_b)
+        seed_default_cold_spots(cls.org)
+        seed_default_cold_spots(cls.org_b)
         cls.spot1, cls.spot2, cls.spot3 = list(
             ColdSpot.objects.filter(organization=cls.org).order_by('sort_order', 'pk')[:3]
         )

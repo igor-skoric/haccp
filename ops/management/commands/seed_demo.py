@@ -3,7 +3,7 @@ from django.db import transaction
 
 from accounts.models import User
 from ops.scheduling import assign_organization_tasks
-from ops.temperatures import ensure_cold_spots
+from ops.temperatures import seed_default_cold_spots
 from organizations.models import Industry, Organization, OrganizationSettings
 
 DEMO_PASSWORD = 'demo1234'
@@ -55,7 +55,7 @@ class Command(BaseCommand):
             for org in (bakery, sweet, cafe):
                 OrganizationSettings.objects.get_or_create(organization=org)
                 assign_organization_tasks(org)
-                ensure_cold_spots(org)
+                seed_default_cold_spots(org)
 
         self.stdout.write(self.style.SUCCESS('Demo podaci su spremni.'))
         self.stdout.write(f'  marko.proba / {DEMO_PASSWORD}  (owner · {bakery.name})')

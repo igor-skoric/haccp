@@ -12,7 +12,7 @@ from accounts.models import User
 from ops.models import AlarmEpisode, ColdSpot, TaskOccurrence, TemperatureReading
 from ops.scheduling import BELGRADE, assign_organization_tasks, ensure_occurrences
 from ops.task_board import load_task_board
-from ops.temperatures import ensure_cold_spots, record_temperature
+from ops.temperatures import seed_default_cold_spots, record_temperature
 from organizations.models import Industry, Organization
 
 NOW = datetime(2026, 11, 18, 13, 30, tzinfo=BELGRADE)
@@ -49,8 +49,8 @@ class TemperatureDutyTests(TestCase):
         )
         assign_organization_tasks(self.org, on_date=started)
         assign_organization_tasks(self.other, on_date=started)
-        ensure_cold_spots(self.org)
-        ensure_cold_spots(self.other)
+        seed_default_cold_spots(self.org)
+        seed_default_cold_spots(self.other)
         ensure_occurrences(self.org, today=started)
         ensure_occurrences(self.other, today=started)
         self.client.force_login(self.staff)

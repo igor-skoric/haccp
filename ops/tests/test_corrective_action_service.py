@@ -35,7 +35,7 @@ from ops.models import (
     HygieneCheck,
     MeasurementParameter,
 )
-from ops.temperatures import ensure_cold_spots, record_temperature
+from ops.temperatures import seed_default_cold_spots, record_temperature
 from organizations.models import Industry, Organization, OrganizationSettings
 
 BELGRADE = ZoneInfo('Europe/Belgrade')
@@ -75,8 +75,8 @@ class _Ob01ServiceFixtures:
             username=f'ob01s-admin-{org.pk}', password='x',
             organization=None, role=User.Role.PLATFORM_ADMIN,
         )
-        ensure_cold_spots(org)
-        ensure_cold_spots(org_b)
+        seed_default_cold_spots(org)
+        seed_default_cold_spots(org_b)
         spot = org.cold_spots.order_by('pk').first()
         spot_b = org_b.cold_spots.order_by('pk').first()
         return org, org_b, owner, staff, staff_b, admin, spot, spot_b

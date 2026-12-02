@@ -12,7 +12,7 @@ from accounts.models import User
 from ops.alarm_episodes import record_alarm_reaction
 from ops.models import AlarmEpisode, TemperatureReading
 from ops.scheduling import BELGRADE
-from ops.temperatures import ensure_cold_spots, open_alerts, record_temperature
+from ops.temperatures import seed_default_cold_spots, open_alerts, record_temperature
 from organizations.models import Industry, Organization, OrganizationSettings
 
 NOW = datetime(2026, 11, 18, 14, 0, tzinfo=BELGRADE)
@@ -46,8 +46,8 @@ class ManualAlertPhaseTests(TestCase):
             organization=cls.other,
             role=User.Role.STAFF,
         )
-        ensure_cold_spots(cls.org)
-        ensure_cold_spots(cls.other)
+        seed_default_cold_spots(cls.org)
+        seed_default_cold_spots(cls.other)
         cls.spot = cls.org.cold_spots.order_by('sort_order', 'pk').first()
         cls.spot_b = cls.org.cold_spots.order_by('sort_order', 'pk')[1]
 

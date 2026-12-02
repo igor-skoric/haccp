@@ -12,7 +12,7 @@ from ops.models import AlarmEpisode, GoodsReceipt, HygieneCheck, TaskOccurrence,
 from ops.receiving import create_goods_receipt
 from ops.scheduling import BELGRADE, assign_organization_tasks
 from ops.task_board import load_task_board
-from ops.temperatures import ensure_cold_spots, record_temperature
+from ops.temperatures import seed_default_cold_spots, record_temperature
 from organizations.models import Industry, Organization
 
 NOW = datetime(2026, 10, 23, 9, 0, tzinfo=BELGRADE)
@@ -251,7 +251,7 @@ class TodayUxTests(TestCase):
         self.assertNotContains(done_tab, reverse('receiving_create'))
 
     def test_temperature_duty_closes_via_ob10_not_bare_confirm(self):
-        ensure_cold_spots(self.org)
+        seed_default_cold_spots(self.org)
         with self.at_now():
             board = load_task_board(self.org, today=NOW.date())
         temperature = next(
@@ -268,13 +268,14 @@ class TodayUxTests(TestCase):
         occurrence = TaskOccurrence.objects.get(pk=temperature['id'])
         self.assertEqual(occurrence.status, TaskOccurrence.Status.OPEN)
 
-        for spot in ensure_cold_spots(self.org):
+        for spot in seed_default_cold_spots(self.org):
             record_temperature(self.org, self.staff, spot, '4.0', when=NOW)
         occurrence.refresh_from_db()
         self.assertEqual(occurrence.status, TaskOccurrence.Status.DONE)
         self.assertEqual(occurrence.done_by, self.staff)
 
     def test_today_operational_overview_layout(self):
+        seed_default_cold_spots(self.org)
         with self.at_now():
             home = self.client.get(reverse('today'))
         self.assertEqual(home.status_code, 200)
@@ -306,7 +307,7 @@ class TodayUxTests(TestCase):
         self.assertContains(home, 'class="today-card today-temps"')
 
     def _spots(self):
-        return list(ensure_cold_spots(self.org))
+        return list(seed_default_cold_spots(self.org))
 
     def _record(self, spot, value):
         record_temperature(self.org, self.staff, spot, value)
@@ -400,6 +401,7 @@ class TodayUxTests(TestCase):
         self.assertNotContains(home, 'U redu')
 
     def test_no_tasks_today_is_an_empty_next_step(self):
+        seed_default_cold_spots(self.org)
         self.client.get(reverse('today'))
         today = timezone.localdate()
         TaskOccurrence.objects.filter(
@@ -482,7 +484,7 @@ class TodayConfirmActionTests(TestCase):
         )
         assign_organization_tasks(self.org, on_date=started)
         assign_organization_tasks(self.other, on_date=started)
-        ensure_cold_spots(self.org)
+        seed_default_cold_spots(self.org)
         self.client.force_login(self.staff)
 
     def at_late(self):
@@ -563,7 +565,7 @@ class TodayConfirmActionTests(TestCase):
         temperature.refresh_from_db()
         self.assertEqual(temperature.status, TaskOccurrence.Status.OPEN)
 
-        for spot in ensure_cold_spots(self.org):
+        for spot in seed_default_cold_spots(self.org):
             record_temperature(self.org, self.staff, spot, '4.0', when=LATE)
         temperature.refresh_from_db()
         self.assertEqual(temperature.status, TaskOccurrence.Status.DONE)

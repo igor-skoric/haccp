@@ -11,7 +11,7 @@ from accounts.models import User
 from ops.alarm_episodes import ObservationInput, process_observations, record_alarm_reaction
 from ops.models import AlarmEpisode, ColdSpot, MeasurementParameter, TemperatureReading
 from ops.temperatures import (
-    ensure_cold_spots,
+    seed_default_cold_spots,
     open_alerts,
     record_temperature,
     unified_alerts_board,
@@ -65,8 +65,8 @@ class UnifiedAlertsBoardTests(TestCase):
             organization=cls.other,
             role=User.Role.STAFF,
         )
-        ensure_cold_spots(cls.org)
-        ensure_cold_spots(cls.other)
+        seed_default_cold_spots(cls.org)
+        seed_default_cold_spots(cls.other)
         cls.spot_a, cls.spot_b = list(
             ColdSpot.objects.filter(organization=cls.org).order_by('sort_order', 'pk')[:2]
         )

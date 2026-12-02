@@ -22,7 +22,7 @@ from ops.corrective_actions import (
     verify_corrective_action,
 )
 from ops.models import AlarmEpisode, CorrectiveAction, CorrectiveActionEvent
-from ops.temperatures import ensure_cold_spots, record_temperature, update_cold_spot_config
+from ops.temperatures import seed_default_cold_spots, record_temperature, update_cold_spot_config
 from organizations.models import Industry, Organization, OrganizationSettings
 
 BELGRADE = ZoneInfo('Europe/Belgrade')
@@ -61,8 +61,8 @@ class A2cAlarmOb01LinkTests(TestCase):
             username='a2c-admin', password='x',
             organization=None, role=User.Role.PLATFORM_ADMIN,
         )
-        ensure_cold_spots(cls.org)
-        ensure_cold_spots(cls.other)
+        seed_default_cold_spots(cls.org)
+        seed_default_cold_spots(cls.other)
         cls.spot = cls.org.cold_spots.order_by('sort_order', 'pk').first()
         cls.other_spot = cls.other.cold_spots.order_by('pk').first()
 
@@ -290,7 +290,7 @@ class A2cAlarmOb01ConcurrencyTests(TransactionTestCase):
             username=f'a2c-c-owner-{self.org.pk}', password='x',
             organization=self.org, role=User.Role.OWNER,
         )
-        ensure_cold_spots(self.org)
+        seed_default_cold_spots(self.org)
         self.spot = self.org.cold_spots.order_by('pk').first()
         record_temperature(self.org, self.staff, self.spot, '9.0', when=NOW)
         self.ep = AlarmEpisode.objects.get(

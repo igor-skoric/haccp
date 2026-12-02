@@ -19,7 +19,7 @@ from ops.models import (
     TemperatureReading,
 )
 from ops.scheduling import BELGRADE, assign_organization_tasks, ensure_occurrences
-from ops.temperatures import ensure_cold_spots, record_temperature, update_cold_spot_config
+from ops.temperatures import seed_default_cold_spots, record_temperature, update_cold_spot_config
 from ops.temperature_duty import ensure_temperature_duty_obligations, exempt_obligation
 from organizations.archiving import archive_organization
 from organizations.models import Industry, Organization, OrganizationLifecycleEvent
@@ -47,7 +47,7 @@ class B9HistoryIntegrityTests(TestCase):
         )
         assign_organization_tasks(self.org, on_date=TODAY)
         with patch('django.utils.timezone.now', return_value=NOW):
-            ensure_cold_spots(self.org)
+            seed_default_cold_spots(self.org)
         ensure_occurrences(self.org, today=TODAY)
         ensure_temperature_duty_obligations(self.org, TODAY, today=TODAY, now=NOW)
         self.spot = ColdSpot.objects.filter(organization=self.org, is_active=True).first()

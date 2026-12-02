@@ -27,7 +27,7 @@ from ops.models import (
 from ops.scheduling import BELGRADE, assign_organization_tasks, ensure_occurrences
 from ops.task_catalog import seed_task_catalog
 from ops.task_scheduler import sync_organization_tasks, try_acquire_scheduler_lock
-from ops.temperatures import ensure_cold_spots, record_temperature, update_cold_spot_config
+from ops.temperatures import seed_default_cold_spots, record_temperature, update_cold_spot_config
 from ops.temperature_duty import (
     accept_obligation_evidence,
     close_temperature_duty_if_complete,
@@ -71,7 +71,7 @@ class B9T1ConcurrencyPostgresTests(TransactionTestCase):
             role=User.Role.STAFF,
         )
         assign_organization_tasks(self.org, on_date=TODAY)
-        ensure_cold_spots(self.org)
+        seed_default_cold_spots(self.org)
         ensure_occurrences(self.org, today=TODAY)
         ensure_temperature_duty_obligations(self.org, TODAY, today=TODAY, now=NOW)
         self.spots = list(

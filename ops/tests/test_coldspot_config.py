@@ -9,7 +9,7 @@ from accounts.models import User
 from ops.models import ColdSpot, ColdSpotThresholdAudit, TemperatureReading
 from ops.temperatures import (
     create_measurement_position,
-    ensure_cold_spots,
+    seed_default_cold_spots,
     limits_for_spot,
     open_alerts,
     record_temperature,
@@ -59,8 +59,8 @@ class ColdSpotConfigTests(TestCase):
             password='test-pass',
             role=User.Role.PLATFORM_ADMIN,
         )
-        ensure_cold_spots(cls.org_a)
-        ensure_cold_spots(cls.org_b)
+        seed_default_cold_spots(cls.org_a)
+        seed_default_cold_spots(cls.org_b)
         cls.spot_a1, cls.spot_a2 = list(
             ColdSpot.objects.filter(organization=cls.org_a).order_by('sort_order', 'pk')[:2]
         )

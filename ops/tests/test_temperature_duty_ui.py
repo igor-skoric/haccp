@@ -12,7 +12,7 @@ from ops.models import ColdSpot, TaskOccurrence, TemperatureDutyObligation, Temp
 from ops.scheduling import BELGRADE, assign_organization_tasks, ensure_occurrences
 from ops.task_board import load_task_board
 from ops.temperature_duty import ensure_temperature_duty_obligations, temperature_duty_progress
-from ops.temperatures import ensure_cold_spots, record_temperature
+from ops.temperatures import seed_default_cold_spots, record_temperature
 from organizations.models import Industry, Organization
 from organizations.rooms import ensure_room
 
@@ -58,8 +58,8 @@ class TemperatureDutyUiTests(TestCase):
         assign_organization_tasks(self.org, on_date=TODAY)
         assign_organization_tasks(self.other, on_date=TODAY)
         with patch('django.utils.timezone.now', return_value=NOW):
-            ensure_cold_spots(self.org)
-            ensure_cold_spots(self.other)
+            seed_default_cold_spots(self.org)
+            seed_default_cold_spots(self.other)
         ensure_occurrences(self.org, today=TODAY)
         ensure_occurrences(self.other, today=TODAY)
         self.client.force_login(self.staff)

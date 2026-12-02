@@ -24,7 +24,7 @@ from ops.models import (
     MeasurementParameter,
     TemperatureReading,
 )
-from ops.temperatures import ensure_cold_spots, record_temperature, update_cold_spot_config
+from ops.temperatures import seed_default_cold_spots, record_temperature, update_cold_spot_config
 from organizations.models import Industry, Organization, OrganizationSettings
 
 BELGRADE = ZoneInfo('Europe/Belgrade')
@@ -60,8 +60,8 @@ class MeasurementSeriesAndExtremaTests(TestCase):
             organization=cls.org_b,
             role=User.Role.OWNER,
         )
-        ensure_cold_spots(cls.org_a)
-        ensure_cold_spots(cls.org_b)
+        seed_default_cold_spots(cls.org_a)
+        seed_default_cold_spots(cls.org_b)
         cls.spot = ColdSpot.objects.filter(organization=cls.org_a).order_by('pk').first()
         cls.spot_b = ColdSpot.objects.filter(organization=cls.org_b).order_by('pk').first()
 

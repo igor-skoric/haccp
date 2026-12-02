@@ -32,7 +32,7 @@ from ops.models import (
     ColdSpot,
     MeasurementParameter,
 )
-from ops.temperatures import ensure_cold_spots, update_cold_spot_config
+from ops.temperatures import seed_default_cold_spots, update_cold_spot_config
 from organizations.models import Industry, Organization, OrganizationSettings
 
 BELGRADE = ZoneInfo('Europe/Belgrade')
@@ -71,7 +71,7 @@ class AlarmConcurrencyPostgresTests(TransactionTestCase):
             organization=self.org,
             role=User.Role.STAFF,
         )
-        ensure_cold_spots(self.org)
+        seed_default_cold_spots(self.org)
         spots = list(ColdSpot.objects.filter(organization=self.org).order_by('pk'))
         self.assertGreaterEqual(len(spots), 2, 'Potrebne najmanje 2 ColdSpot pozicije')
         self.spot = spots[0]

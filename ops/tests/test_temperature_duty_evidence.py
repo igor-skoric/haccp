@@ -23,7 +23,7 @@ from ops.temperature_duty import (
     ensure_temperature_duty_obligations,
     temperature_duty_progress,
 )
-from ops.temperatures import ensure_cold_spots, record_temperature
+from ops.temperatures import seed_default_cold_spots, record_temperature
 from organizations.models import Industry, Organization
 from organizations.rooms import ensure_room
 
@@ -64,8 +64,8 @@ class TemperatureDutyEvidenceTests(TestCase):
         assign_organization_tasks(self.other, on_date=TODAY)
         with patch('django.utils.timezone.now', return_value=NOW):
             with patch('ops.temperature_duty.timezone.now', return_value=NOW):
-                ensure_cold_spots(self.org)
-                ensure_cold_spots(self.other)
+                seed_default_cold_spots(self.org)
+                seed_default_cold_spots(self.other)
         ensure_occurrences(self.org, today=TODAY)
         ensure_occurrences(self.other, today=TODAY)
         self.client.force_login(self.staff)

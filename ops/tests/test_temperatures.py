@@ -5,7 +5,7 @@ from django.urls import reverse
 
 from accounts.models import User
 from ops.models import ColdSpot, TemperatureReading
-from ops.temperatures import ensure_cold_spots, open_alerts, record_temperature
+from ops.temperatures import seed_default_cold_spots, open_alerts, record_temperature
 from organizations.models import Industry, Organization, OrganizationSettings
 
 
@@ -31,7 +31,7 @@ class TemperatureFlowTests(TestCase):
             organization=cls.org,
             role=User.Role.STAFF,
         )
-        ensure_cold_spots(cls.org)
+        seed_default_cold_spots(cls.org)
 
     def test_record_within_limits_and_show_on_page(self):
         spot = ColdSpot.objects.filter(organization=self.org).first()

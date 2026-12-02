@@ -29,7 +29,7 @@ from ops.temperature_duty import (
     find_obligation_evidence,
     temperature_duty_progress,
 )
-from ops.temperatures import ensure_cold_spots, record_temperature
+from ops.temperatures import seed_default_cold_spots, record_temperature
 from organizations.models import Industry, Organization
 from organizations.rooms import ensure_room
 
@@ -60,7 +60,7 @@ class TemperatureDutyB4Base(TestCase):
         )
         assign_organization_tasks(self.org, on_date=DAY1.date())
         with patch('django.utils.timezone.now', return_value=DAY1):
-            ensure_cold_spots(self.org)
+            seed_default_cold_spots(self.org)
         ensure_occurrences(self.org, today=DAY1.date())
         # ensure_cold_spots već može da sync-uje današnji snapshot — čist start po testu.
         TemperatureDutyObligation.objects.filter(organization=self.org).unsafe_hard_delete()

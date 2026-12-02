@@ -20,7 +20,7 @@ from ops.models import (
 )
 from ops.scheduling import BELGRADE, assign_organization_tasks, ensure_occurrences
 from ops.task_scheduler import sync_organization_tasks
-from ops.temperatures import ensure_cold_spots, record_temperature
+from ops.temperatures import seed_default_cold_spots, record_temperature
 from organizations.archiving import (
     archive_company,
     archive_organization,
@@ -84,8 +84,8 @@ class B8BArchivingBase(TestCase):
         assign_organization_tasks(self.org, on_date=TODAY)
         assign_organization_tasks(self.sibling, on_date=TODAY)
         with patch('django.utils.timezone.now', return_value=NOW):
-            ensure_cold_spots(self.org)
-            ensure_cold_spots(self.sibling)
+            seed_default_cold_spots(self.org)
+            seed_default_cold_spots(self.sibling)
         ensure_occurrences(self.org, today=TODAY)
         ensure_occurrences(self.sibling, today=TODAY)
 

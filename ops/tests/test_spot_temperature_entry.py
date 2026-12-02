@@ -11,7 +11,7 @@ from django.urls import reverse
 from accounts.models import User
 from ops.models import ColdSpot, TaskOccurrence, TemperatureReading
 from ops.scheduling import assign_organization_tasks, ensure_occurrences
-from ops.temperatures import ensure_cold_spots
+from ops.temperatures import seed_default_cold_spots
 from organizations.models import Industry, Organization, OrganizationSettings
 
 BELGRADE = ZoneInfo('Europe/Belgrade')
@@ -59,8 +59,8 @@ class SpotTemperatureEntryTests(TestCase):
             password='test-pass',
             role=User.Role.STAFF,
         )
-        ensure_cold_spots(cls.org)
-        ensure_cold_spots(cls.other)
+        seed_default_cold_spots(cls.org)
+        seed_default_cold_spots(cls.other)
         assign_organization_tasks(cls.org, on_date=NOW.date())
         ensure_occurrences(cls.org, today=NOW.date())
         cls.spot = ColdSpot.objects.filter(organization=cls.org).order_by('sort_order', 'pk').first()

@@ -26,7 +26,7 @@ from ops.models import (
     MeasurementParameter,
     TemperatureReading,
 )
-from ops.temperatures import ensure_cold_spots, record_temperature
+from ops.temperatures import seed_default_cold_spots, record_temperature
 from organizations.models import Industry, Organization, OrganizationSettings
 
 BELGRADE = ZoneInfo('Europe/Belgrade')
@@ -62,8 +62,8 @@ class CorrectiveActionModelTests(TestCase):
             username='ob01-staff-b', password='x',
             organization=cls.org_b, role=User.Role.STAFF,
         )
-        ensure_cold_spots(cls.org)
-        ensure_cold_spots(cls.org_b)
+        seed_default_cold_spots(cls.org)
+        seed_default_cold_spots(cls.org_b)
         cls.spot = cls.org.cold_spots.order_by('pk').first()
         cls.spot_b = cls.org_b.cold_spots.order_by('pk').first()
 

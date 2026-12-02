@@ -14,7 +14,7 @@ from accounts.models import User
 from ops.alarm_episodes import ObservationInput, process_observations
 from ops.models import AlarmEpisode, AlarmObservation, ColdSpot, MeasurementParameter
 from ops.temperature_board import temperature_board
-from ops.temperatures import ensure_cold_spots, record_temperature, update_cold_spot_config
+from ops.temperatures import seed_default_cold_spots, record_temperature, update_cold_spot_config
 from organizations.models import Industry, Organization, OrganizationSettings, Room
 
 BELGRADE = ZoneInfo('Europe/Belgrade')
@@ -50,8 +50,8 @@ class TemperatureBoardUiTests(TestCase):
             username='board-other', password='test-pass',
             organization=cls.other, role=User.Role.STAFF,
         )
-        ensure_cold_spots(cls.org)
-        ensure_cold_spots(cls.other)
+        seed_default_cold_spots(cls.org)
+        seed_default_cold_spots(cls.other)
         cls.spots = list(ColdSpot.objects.filter(organization=cls.org).order_by('sort_order', 'pk'))
         cls.spot = cls.spots[0]
 

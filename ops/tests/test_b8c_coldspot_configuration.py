@@ -19,7 +19,7 @@ from ops.models import (
 from ops.scheduling import BELGRADE, assign_organization_tasks, ensure_occurrences
 from ops.temperatures import (
     create_measurement_position,
-    ensure_cold_spots,
+    seed_default_cold_spots,
     record_temperature,
     set_cold_spot_active,
     update_cold_spot_config,
@@ -70,8 +70,8 @@ class B8CColdSpotConfigurationTests(TestCase):
         )
         assign_organization_tasks(self.org, on_date=TODAY)
         with patch('django.utils.timezone.now', return_value=NOW):
-            ensure_cold_spots(self.org)
-            ensure_cold_spots(self.other)
+            seed_default_cold_spots(self.org)
+            seed_default_cold_spots(self.other)
         self.room = self.org.rooms.order_by('sort_order', 'pk').first()
         self.spot = (
             ColdSpot.objects.filter(organization=self.org, is_active=True)
@@ -264,7 +264,7 @@ class B8CColdSpotConfigurationTests(TestCase):
             tasks_started_on=TODAY,
         )
         with patch('django.utils.timezone.now', return_value=NOW):
-            spots = ensure_cold_spots(org)
+            spots = seed_default_cold_spots(org)
         ev = ColdSpotConfigurationEvent.objects.filter(
             organization=org,
             cold_spot=spots[0],
@@ -495,7 +495,7 @@ class B8CConcurrentConfigTests(TransactionTestCase):
             organization=self.org,
             role=User.Role.OWNER,
         )
-        ensure_cold_spots(self.org)
+        seed_default_cold_spots(self.org)
         self.spot = ColdSpot.objects.filter(organization=self.org).first()
 
     def test_repeated_identical_updates_are_idempotent(self):

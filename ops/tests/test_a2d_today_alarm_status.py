@@ -18,7 +18,7 @@ from ops.corrective_actions import (
 )
 from ops.models import AlarmEpisode, TaskOccurrence
 from ops.scheduling import BELGRADE, assign_organization_tasks, ensure_occurrences
-from ops.temperatures import ensure_cold_spots, record_temperature, update_cold_spot_config
+from ops.temperatures import seed_default_cold_spots, record_temperature, update_cold_spot_config
 from organizations.models import Industry, Organization, OrganizationSettings
 
 DAY1 = datetime(2026, 11, 18, 10, 0, tzinfo=BELGRADE)
@@ -58,8 +58,8 @@ class A2dTodayAlarmStatusTests(TestCase):
             username='a2d-other', password='x',
             organization=cls.other, role=User.Role.STAFF,
         )
-        ensure_cold_spots(cls.org)
-        ensure_cold_spots(cls.other)
+        seed_default_cold_spots(cls.org)
+        seed_default_cold_spots(cls.other)
         assign_organization_tasks(cls.org, on_date=DAY1.date())
         ensure_occurrences(cls.org, today=DAY1.date())
         cls.spots = list(

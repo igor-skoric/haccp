@@ -25,7 +25,7 @@ from ops.task_scheduler import (
     sync_organization_tasks,
     try_acquire_scheduler_lock,
 )
-from ops.temperatures import ensure_cold_spots, record_temperature, set_cold_spot_active
+from ops.temperatures import seed_default_cold_spots, record_temperature, set_cold_spot_active
 from organizations.models import Industry, Organization
 from organizations.rooms import ensure_room
 
@@ -60,7 +60,7 @@ class TaskSchedulerB7Base(TestCase):
         assign_organization_tasks(self.org, on_date=MON.date())
         assign_organization_tasks(self.other, on_date=MON.date())
         with patch('django.utils.timezone.now', return_value=MON):
-            ensure_cold_spots(self.org)
+            seed_default_cold_spots(self.org)
         TemperatureDutyObligation.objects.filter(organization=self.org).unsafe_hard_delete()
         TaskOccurrence.objects.filter(organization=self.org).delete()
         TaskOccurrence.objects.filter(organization=self.other).delete()

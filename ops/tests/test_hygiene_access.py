@@ -8,7 +8,7 @@ from accounts.models import User
 from ops.hygiene import seed_lines
 from ops.models import HygieneCheck, TaskOccurrence
 from ops.scheduling import assign_organization_tasks, ensure_occurrences
-from ops.temperatures import ensure_cold_spots, record_temperature
+from ops.temperatures import seed_default_cold_spots, record_temperature
 from organizations.models import Industry, Organization
 
 
@@ -55,7 +55,7 @@ class HygieneAccessTests(TestCase):
             status=TaskOccurrence.Status.OPEN,
         )
         moment = timezone.now()
-        for spot in ensure_cold_spots(self.org_a):
+        for spot in seed_default_cold_spots(self.org_a):
             record_temperature(self.org_a, self.staff_a, spot, '4.0', when=moment)
         occurrence.refresh_from_db()
         self.assertEqual(occurrence.done_by, self.staff_a)

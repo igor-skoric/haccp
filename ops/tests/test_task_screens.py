@@ -8,7 +8,7 @@ from accounts.models import User
 from ops.hygiene import seed_lines
 from ops.models import DayTaskDone, HygieneCheck, OrganizationTask, TaskDefinition, TaskOccurrence
 from ops.scheduling import BELGRADE, assign_organization_tasks
-from ops.temperatures import ensure_cold_spots, record_temperature
+from ops.temperatures import seed_default_cold_spots, record_temperature
 from organizations.models import Industry, Organization
 
 NOW = datetime(2026, 10, 16, 8, 0, tzinfo=BELGRADE)
@@ -90,7 +90,7 @@ class TaskScreenTests(TestCase):
         )
 
     def measure_temperature_duty(self):
-        for spot in ensure_cold_spots(self.org):
+        for spot in seed_default_cold_spots(self.org):
             record_temperature(self.org, self.staff, spot, '4.0', when=NOW)
 
     def test_screens_list_real_periods_and_keep_history(self):

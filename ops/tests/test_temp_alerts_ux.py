@@ -13,7 +13,7 @@ from ops.alarm_episodes import (
     record_alarm_reaction,
 )
 from ops.models import AlarmEpisode, ColdSpot, MeasurementParameter
-from ops.temperatures import ensure_cold_spots, update_cold_spot_config
+from ops.temperatures import seed_default_cold_spots, update_cold_spot_config
 from organizations.models import Industry, Organization, OrganizationSettings
 
 BELGRADE = ZoneInfo('Europe/Belgrade')
@@ -41,7 +41,7 @@ class TempAlertsUxTests(TestCase):
             organization=cls.org,
             role=User.Role.OWNER,
         )
-        ensure_cold_spots(cls.org)
+        seed_default_cold_spots(cls.org)
         cls.spot = ColdSpot.objects.filter(organization=cls.org).order_by('pk').first()
 
     def setUp(self):

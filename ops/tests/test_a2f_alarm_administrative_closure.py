@@ -30,7 +30,7 @@ from ops.models import (
 )
 from ops.scheduling import BELGRADE, assign_organization_tasks, ensure_occurrences
 from ops.temperatures import (
-    ensure_cold_spots,
+    seed_default_cold_spots,
     record_temperature,
     set_cold_spot_active,
     update_cold_spot_config,
@@ -67,7 +67,7 @@ class A2fAdminClosureTests(TestCase):
                 temp_min_c=Decimal('2.0'),
                 temp_max_c=Decimal('8.0'),
             )
-            ensure_cold_spots(org)
+            seed_default_cold_spots(org)
             assign_organization_tasks(org, on_date=TODAY)
             ensure_occurrences(org, today=TODAY)
 
@@ -414,7 +414,7 @@ class A2fAdminClosureConcurrencyTests(TransactionTestCase):
             username=f'a2f-c-owner2-{self.org.pk}', password='x',
             organization=self.org, role=User.Role.OWNER,
         )
-        ensure_cold_spots(self.org)
+        seed_default_cold_spots(self.org)
         self.spot = self.org.cold_spots.order_by('pk').first()
         record_temperature(self.org, self.owner, self.spot, '9.0', when=NOW)
         self.ep = AlarmEpisode.objects.get(

@@ -15,7 +15,7 @@ from ops.hygiene import seed_lines
 from ops.models import ColdSpot, HygieneCheck, TaskOccurrence
 from ops.scheduling import BELGRADE, assign_organization_tasks, ensure_occurrences
 from ops.task_board import load_task_board
-from ops.temperatures import ensure_cold_spots, record_temperature
+from ops.temperatures import seed_default_cold_spots, record_temperature
 from organizations.models import Industry, Organization
 
 NOW = datetime(2026, 11, 18, 13, 30, tzinfo=BELGRADE)
@@ -41,7 +41,7 @@ class TemperatureDutyAuditRegressions(TestCase):
             role=User.Role.STAFF,
         )
         assign_organization_tasks(self.org, on_date=started)
-        ensure_cold_spots(self.org)
+        seed_default_cold_spots(self.org)
         ensure_occurrences(self.org, today=started)
         self.client.force_login(self.staff)
 

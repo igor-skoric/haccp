@@ -8,7 +8,7 @@ from django.urls import reverse
 from accounts.models import User
 from ops.alarm_episodes import ObservationInput, process_observations, record_alarm_reaction
 from ops.models import AlarmEpisode, ColdSpot, MeasurementParameter
-from ops.temperatures import ensure_cold_spots, open_alerts, record_temperature, update_cold_spot_config
+from ops.temperatures import seed_default_cold_spots, open_alerts, record_temperature, update_cold_spot_config
 from organizations.models import Industry, Organization, OrganizationSettings
 
 BELGRADE = ZoneInfo('Europe/Belgrade')
@@ -48,8 +48,8 @@ class AlarmEpisodeUITests(TestCase):
             organization=cls.org_b,
             role=User.Role.OWNER,
         )
-        ensure_cold_spots(cls.org_a)
-        ensure_cold_spots(cls.org_b)
+        seed_default_cold_spots(cls.org_a)
+        seed_default_cold_spots(cls.org_b)
         cls.spot_a1, cls.spot_a2 = list(
             ColdSpot.objects.filter(organization=cls.org_a).order_by('sort_order', 'pk')[:2]
         )

@@ -12,7 +12,7 @@ from accounts.models import User
 from ops.admin import TemperatureReadingAdmin
 from ops.models import TemperatureDutyObligation, TemperatureReading
 from ops.scheduling import BELGRADE, assign_organization_tasks, ensure_occurrences
-from ops.temperatures import ensure_cold_spots, record_temperature
+from ops.temperatures import seed_default_cold_spots, record_temperature
 from organizations.models import Industry, Organization
 
 NOW = datetime(2026, 11, 18, 13, 0, tzinfo=BELGRADE)
@@ -38,7 +38,7 @@ class B8B1LockedEvidenceTests(TestCase):
         )
         assign_organization_tasks(self.org, on_date=TODAY)
         with patch('django.utils.timezone.now', return_value=NOW):
-            ensure_cold_spots(self.org)
+            seed_default_cold_spots(self.org)
         ensure_occurrences(self.org, today=TODAY)
         for spot in self.org.cold_spots.filter(is_active=True):
             record_temperature(self.org, self.owner, spot, '4.0', when=NOW)
