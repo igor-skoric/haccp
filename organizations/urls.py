@@ -7,6 +7,36 @@ from . import views
 urlpatterns = [
     path('klijenti/', views.platform_clients, name='platform_clients'),
     path('klijenti/dokumenti/', views.platform_documents, name='platform_documents'),
+    path(
+        'klijenti/dokumenti/biblioteka/<int:pk>/',
+        views.platform_library_detail,
+        name='platform_library_detail',
+    ),
+    path(
+        'klijenti/dokumenti/biblioteka/<int:pk>/verzija/<int:version_id>/preuzmi/',
+        views.platform_library_download,
+        name='platform_library_download',
+    ),
+    path(
+        'klijenti/dokumenti/biblioteka/<int:pk>/verzija/<int:version_id>/pregled/',
+        views.platform_library_preview,
+        name='platform_library_preview',
+    ),
+    path(
+        'klijenti/dokumenti/klijentski/<int:pk>/',
+        views.platform_client_document_detail,
+        name='platform_client_document_detail',
+    ),
+    path(
+        'klijenti/dokumenti/klijentski/<int:pk>/verzija/<int:version_id>/preuzmi/',
+        views.platform_client_doc_download,
+        name='platform_client_doc_download',
+    ),
+    path(
+        'klijenti/dokumenti/klijentski/<int:pk>/verzija/<int:version_id>/pregled/',
+        views.platform_client_doc_preview,
+        name='platform_client_doc_preview',
+    ),
     path('klijenti/<int:pk>/', views.platform_client_detail, name='platform_client_detail'),
     path(
         'klijenti/<int:company_pk>/lokacija/<int:pk>/',

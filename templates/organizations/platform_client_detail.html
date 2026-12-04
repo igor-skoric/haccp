@@ -152,6 +152,128 @@
       {% endif %}
     </section>
 
+    <section class="client-detail-card" aria-labelledby="client-docs-title">
+      <div class="client-detail-card-head">
+        <div class="client-detail-card-heading">
+          <h2 id="client-docs-title">
+            <span class="client-detail-card-icon" aria-hidden="true">
+              {% include 'partials/icon.html' with name='file-text' css='ui-icon' %}
+            </span>
+            Dokumentacija
+            <span class="client-detail-count">{{ managed_docs|length }}</span>
+          </h2>
+          <p class="muted-inline">Admin DMS — nije vidljivo u klijentskoj sekciji Dokumenti. Aktivacija ne pokreće zadatke.</p>
+        </div>
+        {% if not company.is_archived %}
+          <div class="client-detail-hero-actions">
+            <button class="button button-ghost" type="button" data-open-modal="assign-library-doc">
+              {% include 'partials/icon.html' with name='plus' css='btn-icon' %}
+              Iz biblioteke
+            </button>
+            <button class="button" type="button" data-open-modal="create-client-doc">
+              {% include 'partials/icon.html' with name='plus' css='btn-icon' %}
+              Samo za klijenta
+            </button>
+          </div>
+        {% endif %}
+      </div>
+
+      <div class="settings-list">
+        {% for doc in managed_docs %}
+          <div class="settings-company dms-version-row">
+            <a class="row-main" href="{% url 'platform_client_document_detail' doc.pk %}">
+              {% include 'partials/icon.html' with name='file-text' %}
+              <strong>{{ doc.title }}</strong>
+              {% if doc.code %}<span class="pill pill-muted">{{ doc.code }}</span>{% endif %}
+              {% if doc.is_active %}
+                <span class="client-detail-status is-active">Aktivan</span>
+              {% else %}
+                <span class="pill">Neaktivan</span>
+              {% endif %}
+            </a>
+            <span class="dms-version-actions">
+              <span class="muted-inline">
+                {{ doc.scope_label }}{% if doc.organization %} · {{ doc.organization.name }}{% endif %}
+                · {{ doc.get_status_display }}
+              </span>
+              {% if not company.is_archived %}
+                {% if doc.is_active %}
+                  <form method="post">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="deactivate_client_document">
+                    <input type="hidden" name="document_id" value="{{ doc.pk }}">
+                    <button class="button button-ghost" type="submit">Deaktiviraj</button>
+                  </form>
+                {% else %}
+                  <form method="post">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="activate_client_document">
+                    <input type="hidden" name="document_id" value="{{ doc.pk }}">
+                    <button class="button button-ghost" type="submit">Aktiviraj</button>
+                  </form>
+                {% endif %}
+              {% endif %}
+            </span>
+          </div>
+        {% empty %}
+          {% include 'partials/_empty_state.html' with icon='file-text' title='Nema dokumentacije' description='Dodeli šablon iz biblioteke ili otpremi dokument samo za ovog klijenta.' %}
+        {% endfor %}
+      </div>
+    </section>
+
+    {% if not company.is_archived %}
+      <dialog class="modal" id="assign-library-doc" aria-labelledby="assign-library-title">
+        <div class="modal-card">
+          <header class="modal-head">
+            <h2 id="assign-library-title">Dodeli iz biblioteke</h2>
+            <p class="lede">Pravi nezavisnu kopiju važeće verzije šablona. Kasnije izmene šablona ne prepisuju ovaj dokument.</p>
+          </header>
+          <form method="post" class="modal-form">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="assign_from_library">
+            <div class="modal-body stack-form">
+              {% for field in assign_form %}
+                <label class="field">
+                  <span>{{ field.label }}</span>
+                  {{ field }}
+                  {% if field.help_text %}<span class="muted-inline">{{ field.help_text }}</span>{% endif %}
+                </label>
+              {% endfor %}
+            </div>
+            <div class="modal-actions">
+              <button class="button" type="submit">Dodeli</button>
+              <button class="button button-ghost" type="button" data-close-modal>Otkaži</button>
+            </div>
+          </form>
+        </div>
+      </dialog>
+
+      <dialog class="modal" id="create-client-doc" aria-labelledby="create-client-doc-title">
+        <div class="modal-card">
+          <header class="modal-head">
+            <h2 id="create-client-doc-title">Dokument samo za klijenta</h2>
+            <p class="lede">DOCX/PDF koji ne potiče iz centralne biblioteke. Ostaje admin-only.</p>
+          </header>
+          <form method="post" enctype="multipart/form-data" class="modal-form">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="create_client_document">
+            <div class="modal-body stack-form">
+              {% for field in client_doc_form %}
+                <label class="field">
+                  <span>{{ field.label }}</span>
+                  {{ field }}
+                </label>
+              {% endfor %}
+            </div>
+            <div class="modal-actions">
+              <button class="button" type="submit">Sačuvaj</button>
+              <button class="button button-ghost" type="button" data-close-modal>Otkaži</button>
+            </div>
+          </form>
+        </div>
+      </dialog>
+    {% endif %}
+
     {% if can_manage_users and add_form %}
       <dialog class="modal" id="add-member" aria-labelledby="add-member-title"{% if add_form.errors %} data-open{% endif %}>
         <div class="modal-card">

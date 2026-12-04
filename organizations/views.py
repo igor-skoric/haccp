@@ -282,19 +282,16 @@ def platform_clients(request):
     })
 
 
-@login_required
-def platform_documents(request):
-    if not _require_platform_hub(request):
-        return HttpResponseForbidden()
-    _clear_work_mode(request)
-    from documents.models import DocumentTemplate
-    templates = list(
-        DocumentTemplate.objects.order_by('sort_order', 'code')
-    )
-    return render(request, 'organizations/platform_documents.html', {
-        'nav': 'documents',
-        'templates': templates,
-    })
+# DOCS-1: platform DMS views žive u documents.platform_dms (re-export ovde).
+from documents.platform_dms import (  # noqa: E402
+    platform_client_doc_download,
+    platform_client_doc_preview,
+    platform_client_document_detail,
+    platform_documents,
+    platform_library_detail,
+    platform_library_download,
+    platform_library_preview,
+)
 
 
 @login_required
@@ -324,6 +321,10 @@ def platform_client_detail(request, pk):
 
     if request.method == 'POST':
         action = (request.POST.get('action') or '').strip()
+        from documents.platform_dms import handle_company_documentation_post
+        docs_redirect = handle_company_documentation_post(request, company)
+        if docs_redirect is not None:
+            return docs_redirect
         if action == 'enter_location':
             raw = request.POST.get('location_id')
             if raw is None or not str(raw).isdigit():
@@ -523,6 +524,9 @@ def platform_client_detail(request, pk):
         else:
             staff_members.append(row)
 
+    from documents.platform_dms import company_documentation_context
+    docs_ctx = company_documentation_context(company)
+
     return render(request, 'organizations/platform_client_detail.html', {
         'nav': 'clients',
         'company': company,
@@ -538,8 +542,8 @@ def platform_client_detail(request, pk):
         'can_archive_company': can_edit and not company.is_archived,
         'can_reactivate_company': can_edit and company.is_archived,
         'back_url': reverse('platform_clients'),
+        **docs_ctx,
     })
-
 def _clear_work_mode(request):
     org_id = request.session.pop(WORK_MODE_SESSION_KEY, None)
     # Hub leave must drop tenant selection too (parity with leave_location_work).

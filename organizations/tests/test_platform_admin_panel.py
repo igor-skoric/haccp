@@ -303,8 +303,9 @@ class PlatformAdminPanelTests(TestCase):
         self.client.force_login(self.admin)
         page = self.client.get(docs)
         self.assertEqual(page.status_code, 200)
+        self.assertContains(page, 'Centralna biblioteka')
         self.assertContains(page, 'OB-TEST')
-        self.assertContains(page, 'samo pregled')
+        self.assertContains(page, 'DocumentTemplate')
 
         self.client.force_login(self.staff)
         self.assertEqual(self.client.get(docs).status_code, 403)
