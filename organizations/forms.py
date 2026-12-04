@@ -621,6 +621,20 @@ class ColdSpotConfigForm(forms.ModelForm):
             self.add_error('temp_max_c', 'Upiši obe granice (od i do) ili ostavi prazno.')
         elif low is not None and high is not None and low >= high:
             self.add_error('temp_max_c', 'Gornja granica (do) mora biti viša od donje (od).')
+        # Initial prikazuje org default kad su granice None. Ne materijalizuj ih
+        # pri čuvanju (npr. samo promena prostorije) — to bi lažno tražilo razlog.
+        elif (
+            self.instance.pk
+            and self.instance.temp_min_c is None
+            and self.instance.temp_max_c is None
+            and low is not None
+            and high is not None
+        ):
+            org = self.organization or getattr(self.instance, 'organization', None)
+            default_min, default_max = _org_default_temp_limits(org)
+            if Decimal(low) == Decimal(default_min) and Decimal(high) == Decimal(default_max):
+                cleaned['temp_min_c'] = None
+                cleaned['temp_max_c'] = None
         return cleaned
 
 

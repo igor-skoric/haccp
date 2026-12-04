@@ -80,12 +80,25 @@ class PlatformAdminPanelTests(TestCase):
         self.assertContains(response, 'Novi klijent')
         self.assertContains(response, 'Aktivni')
         self.assertContains(response, 'Arhivirani')
+        self.assertContains(response, 'clients-admin-desktop')
+        self.assertContains(response, 'Brzi pregled')
+        self.assertContains(response, 'Pretraži klijente')
         stats = platform_overview_stats()
         self.assertGreaterEqual(stats['active_companies'], 1)
         self.assertGreaterEqual(stats['users_total'], 1)
         self.assertGreaterEqual(stats['users_owner'], 1)
         self.assertContains(response, 'Korisnici')
         self.assertContains(response, str(stats['active_companies']))
+
+    def test_platform_clients_search_filters_by_name(self):
+        self.client.force_login(self.admin)
+        hit = self.client.get(reverse('platform_clients'), {'q': 'Demo'})
+        self.assertEqual(hit.status_code, 200)
+        self.assertContains(hit, 'Demo firma')
+        miss = self.client.get(reverse('platform_clients'), {'q': 'NepostojecaFirmaXYZ'})
+        self.assertEqual(miss.status_code, 200)
+        self.assertNotContains(miss, 'Demo firma')
+        self.assertContains(miss, 'Prikazano 0')
 
     def test_platform_admin_creates_client(self):
         self.client.force_login(self.admin)

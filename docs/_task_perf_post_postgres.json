@@ -1,0 +1,595 @@
+{
+  "engine": "postgres",
+  "label": "post",
+  "measured_at": "2026-12-03T10:30:25",
+  "sizes": {
+    "10": {
+      "n_history": 10,
+      "tabs": {
+        "active": {
+          "total_ms": 115.65080005675554,
+          "screen_ms": 105.69990007206798,
+          "view_ms": 111.53570003807545,
+          "template_ms": 9.950899984687567,
+          "scheduler_ms": 7.6386998407542706,
+          "align_hygiene_ms": 2.1102000027894974,
+          "align_temp_ms": 44.90699991583824,
+          "sql_count": 101,
+          "sql_count_with_template": 111,
+          "sql_ms": 47.0,
+          "duplicate_query_groups": 9,
+          "top_duplicate_queries": [
+            {
+              "count": 24,
+              "sql": "SELECT \"ops_temperaturereading\".\"id\", \"ops_temperaturereading\".\"organization_id\", \"ops_temperaturereading\".\"cold_spot_id\", \"ops_temperaturereading\".\"work_date\", \"ops_temperaturereading\".\"value_c\", \"ops_temperaturereading"
+            },
+            {
+              "count": 11,
+              "sql": "SELECT \"ops_temperaturedutyobligation\".\"id\", \"ops_temperaturedutyobligation\".\"organization_id\", \"ops_temperaturedutyobligation\".\"work_date\", \"ops_temperaturedutyobligation\".\"cold_spot_id\", \"ops_temperaturedutyobligation\""
+            },
+            {
+              "count": 8,
+              "sql": "SELECT \"ops_taskoccurrence\".\"id\", \"ops_taskoccurrence\".\"organization_id\", \"ops_taskoccurrence\".\"organization_task_id\", \"ops_taskoccurrence\".\"cadence\", \"ops_taskoccurrence\".\"period_start\", \"ops_taskoccurrence\".\"period_end"
+            },
+            {
+              "count": 7,
+              "sql": "BEGIN"
+            },
+            {
+              "count": 7,
+              "sql": "COMMIT"
+            },
+            {
+              "count": 6,
+              "sql": "SAVEPOINT \"sN_xN\""
+            },
+            {
+              "count": 6,
+              "sql": "RELEASE SAVEPOINT \"sN_xN\""
+            },
+            {
+              "count": 4,
+              "sql": "SELECT \"ops_taskoccurrence\".\"id\", \"ops_taskoccurrence\".\"organization_id\", \"ops_taskoccurrence\".\"organization_task_id\", \"ops_taskoccurrence\".\"cadence\", \"ops_taskoccurrence\".\"period_start\", \"ops_taskoccurrence\".\"period_end"
+            }
+          ],
+          "row_count": 4,
+          "counts": {
+            "active": 4,
+            "done": 5,
+            "missed": 80
+          },
+          "samples": 3
+        },
+        "done": {
+          "total_ms": 120.61369977891445,
+          "screen_ms": 109.72699988633394,
+          "view_ms": 114.35930011793971,
+          "template_ms": 10.88669989258051,
+          "scheduler_ms": 8.217300055548549,
+          "align_hygiene_ms": 0.0,
+          "align_temp_ms": 0.0,
+          "sql_count": 88,
+          "sql_count_with_template": 98,
+          "sql_ms": 47.0,
+          "duplicate_query_groups": 11,
+          "top_duplicate_queries": [
+            {
+              "count": 12,
+              "sql": "SELECT \"ops_temperaturereading\".\"id\", \"ops_temperaturereading\".\"organization_id\", \"ops_temperaturereading\".\"cold_spot_id\", \"ops_temperaturereading\".\"work_date\", \"ops_temperaturereading\".\"value_c\", \"ops_temperaturereading"
+            },
+            {
+              "count": 12,
+              "sql": "SELECT \"ops_temperaturedutyobligation\".\"id\", \"ops_temperaturedutyobligation\".\"organization_id\", \"ops_temperaturedutyobligation\".\"work_date\", \"ops_temperaturedutyobligation\".\"cold_spot_id\", \"ops_temperaturedutyobligation\""
+            },
+            {
+              "count": 7,
+              "sql": "SELECT \"ops_taskoccurrence\".\"id\", \"ops_taskoccurrence\".\"organization_id\", \"ops_taskoccurrence\".\"organization_task_id\", \"ops_taskoccurrence\".\"cadence\", \"ops_taskoccurrence\".\"period_start\", \"ops_taskoccurrence\".\"period_end"
+            },
+            {
+              "count": 6,
+              "sql": "BEGIN"
+            },
+            {
+              "count": 6,
+              "sql": "COMMIT"
+            },
+            {
+              "count": 6,
+              "sql": "SELECT N AS \"a\" FROM \"ops_taskdefinitionchecklistitem\" WHERE (\"ops_taskdefinitionchecklistitem\".\"definition_id\" = N AND \"ops_taskdefinitionchecklistitem\".\"organization_id\" IS NULL) LIMIT N"
+            },
+            {
+              "count": 6,
+              "sql": "SELECT \"organizations_organization\".\"id\", \"organizations_organization\".\"company_id\", \"organizations_organization\".\"name\", \"organizations_organization\".\"address\", \"organizations_organization\".\"slug\", \"organizations_organi"
+            },
+            {
+              "count": 4,
+              "sql": "SELECT \"ops_taskoccurrence\".\"id\", \"ops_taskoccurrence\".\"organization_id\", \"ops_taskoccurrence\".\"organization_task_id\", \"ops_taskoccurrence\".\"cadence\", \"ops_taskoccurrence\".\"period_start\", \"ops_taskoccurrence\".\"period_end"
+            }
+          ],
+          "row_count": 5,
+          "counts": {
+            "active": 4,
+            "done": 5,
+            "missed": 80
+          },
+          "samples": 3
+        },
+        "missed": {
+          "total_ms": 157.70730003714561,
+          "screen_ms": 149.00920004583895,
+          "view_ms": 173.37770015001297,
+          "template_ms": 11.281399987637997,
+          "scheduler_ms": 7.8275001142174006,
+          "align_hygiene_ms": 0.0,
+          "align_temp_ms": 0.0,
+          "sql_count": 114,
+          "sql_count_with_template": 124,
+          "sql_ms": 108.0,
+          "duplicate_query_groups": 11,
+          "top_duplicate_queries": [
+            {
+              "count": 17,
+              "sql": "SELECT \"ops_temperaturedutyobligation\".\"id\", \"ops_temperaturedutyobligation\".\"organization_id\", \"ops_temperaturedutyobligation\".\"work_date\", \"ops_temperaturedutyobligation\".\"cold_spot_id\", \"ops_temperaturedutyobligation\""
+            },
+            {
+              "count": 12,
+              "sql": "SELECT \"ops_temperaturereading\".\"id\", \"ops_temperaturereading\".\"organization_id\", \"ops_temperaturereading\".\"cold_spot_id\", \"ops_temperaturereading\".\"work_date\", \"ops_temperaturereading\".\"value_c\", \"ops_temperaturereading"
+            },
+            {
+              "count": 12,
+              "sql": "SELECT \"ops_taskoccurrence\".\"id\", \"ops_taskoccurrence\".\"organization_id\", \"ops_taskoccurrence\".\"organization_task_id\", \"ops_taskoccurrence\".\"cadence\", \"ops_taskoccurrence\".\"period_start\", \"ops_taskoccurrence\".\"period_end"
+            },
+            {
+              "count": 11,
+              "sql": "SELECT N AS \"a\" FROM \"ops_taskdefinitionchecklistitem\" WHERE (\"ops_taskdefinitionchecklistitem\".\"definition_id\" = N AND \"ops_taskdefinitionchecklistitem\".\"organization_id\" IS NULL) LIMIT N"
+            },
+            {
+              "count": 11,
+              "sql": "SELECT \"organizations_organization\".\"id\", \"organizations_organization\".\"company_id\", \"organizations_organization\".\"name\", \"organizations_organization\".\"address\", \"organizations_organization\".\"slug\", \"organizations_organi"
+            },
+            {
+              "count": 6,
+              "sql": "BEGIN"
+            },
+            {
+              "count": 6,
+              "sql": "COMMIT"
+            },
+            {
+              "count": 4,
+              "sql": "SELECT \"ops_taskoccurrence\".\"id\", \"ops_taskoccurrence\".\"organization_id\", \"ops_taskoccurrence\".\"organization_task_id\", \"ops_taskoccurrence\".\"cadence\", \"ops_taskoccurrence\".\"period_start\", \"ops_taskoccurrence\".\"period_end"
+            }
+          ],
+          "row_count": 20,
+          "counts": {
+            "active": 4,
+            "done": 5,
+            "missed": 80
+          },
+          "samples": 3
+        }
+      },
+      "inventory": {
+        "organization_tasks": 7,
+        "occurrences_by_status": {
+          "open": 4,
+          "done": 5,
+          "missed": 80,
+          "cancelled": 0
+        },
+        "occurrences_total": 89
+      },
+      "bottlenecks": [
+        "active: visok broj SQL upita (101)",
+        "active: 9 grupa ponovljenih upita",
+        "active: align_temperature_duty ~45ms",
+        "done: visok broj SQL upita (88)",
+        "done: 11 grupa ponovljenih upita",
+        "missed: visok broj SQL upita (114)",
+        "missed: 11 grupa ponovljenih upita",
+        "Svaki tab zove load_task_board (scheduler + OPEN/MISSED) iako je aktivan samo jedan tab.",
+        "count_missed_occurrences / _missed_occurrence_pks učitavaju sve MISSED u Python."
+      ]
+    },
+    "100": {
+      "n_history": 100,
+      "tabs": {
+        "active": {
+          "total_ms": 118.0630000308156,
+          "screen_ms": 107.9539000056684,
+          "view_ms": 122.08140012808144,
+          "template_ms": 10.1091000251472,
+          "scheduler_ms": 8.817800087854266,
+          "align_hygiene_ms": 2.30229995213449,
+          "align_temp_ms": 46.85729998163879,
+          "sql_count": 101,
+          "sql_count_with_template": 111,
+          "sql_ms": 32.0,
+          "duplicate_query_groups": 10,
+          "top_duplicate_queries": [
+            {
+              "count": 24,
+              "sql": "SELECT \"ops_temperaturereading\".\"id\", \"ops_temperaturereading\".\"organization_id\", \"ops_temperaturereading\".\"cold_spot_id\", \"ops_temperaturereading\".\"work_date\", \"ops_temperaturereading\".\"value_c\", \"ops_temperaturereading"
+            },
+            {
+              "count": 11,
+              "sql": "SELECT \"ops_temperaturedutyobligation\".\"id\", \"ops_temperaturedutyobligation\".\"organization_id\", \"ops_temperaturedutyobligation\".\"work_date\", \"ops_temperaturedutyobligation\".\"cold_spot_id\", \"ops_temperaturedutyobligation\""
+            },
+            {
+              "count": 8,
+              "sql": "SELECT \"ops_taskoccurrence\".\"id\", \"ops_taskoccurrence\".\"organization_id\", \"ops_taskoccurrence\".\"organization_task_id\", \"ops_taskoccurrence\".\"cadence\", \"ops_taskoccurrence\".\"period_start\", \"ops_taskoccurrence\".\"period_end"
+            },
+            {
+              "count": 7,
+              "sql": "BEGIN"
+            },
+            {
+              "count": 7,
+              "sql": "COMMIT"
+            },
+            {
+              "count": 6,
+              "sql": "SAVEPOINT \"sN_xN\""
+            },
+            {
+              "count": 6,
+              "sql": "RELEASE SAVEPOINT \"sN_xN\""
+            },
+            {
+              "count": 4,
+              "sql": "SELECT \"ops_taskoccurrence\".\"id\", \"ops_taskoccurrence\".\"organization_id\", \"ops_taskoccurrence\".\"organization_task_id\", \"ops_taskoccurrence\".\"cadence\", \"ops_taskoccurrence\".\"period_start\", \"ops_taskoccurrence\".\"period_end"
+            }
+          ],
+          "row_count": 4,
+          "counts": {
+            "active": 4,
+            "done": 50,
+            "missed": 126
+          },
+          "samples": 3
+        },
+        "done": {
+          "total_ms": 209.42480000667274,
+          "screen_ms": 198.54129990562797,
+          "view_ms": 211.92839997820556,
+          "template_ms": 10.883500101044774,
+          "scheduler_ms": 8.960200008004904,
+          "align_hygiene_ms": 0.0,
+          "align_temp_ms": 0.0,
+          "sql_count": 148,
+          "sql_count_with_template": 158,
+          "sql_ms": 95.0,
+          "duplicate_query_groups": 12,
+          "top_duplicate_queries": [
+            {
+              "count": 27,
+              "sql": "SELECT \"ops_temperaturedutyobligation\".\"id\", \"ops_temperaturedutyobligation\".\"organization_id\", \"ops_temperaturedutyobligation\".\"work_date\", \"ops_temperaturedutyobligation\".\"cold_spot_id\", \"ops_temperaturedutyobligation\""
+            },
+            {
+              "count": 22,
+              "sql": "SELECT \"ops_taskoccurrence\".\"id\", \"ops_taskoccurrence\".\"organization_id\", \"ops_taskoccurrence\".\"organization_task_id\", \"ops_taskoccurrence\".\"cadence\", \"ops_taskoccurrence\".\"period_start\", \"ops_taskoccurrence\".\"period_end"
+            },
+            {
+              "count": 21,
+              "sql": "SELECT N AS \"a\" FROM \"ops_taskdefinitionchecklistitem\" WHERE (\"ops_taskdefinitionchecklistitem\".\"definition_id\" = N AND \"ops_taskdefinitionchecklistitem\".\"organization_id\" IS NULL) LIMIT N"
+            },
+            {
+              "count": 21,
+              "sql": "SELECT \"organizations_organization\".\"id\", \"organizations_organization\".\"company_id\", \"organizations_organization\".\"name\", \"organizations_organization\".\"address\", \"organizations_organization\".\"slug\", \"organizations_organi"
+            },
+            {
+              "count": 12,
+              "sql": "SELECT \"ops_temperaturereading\".\"id\", \"ops_temperaturereading\".\"organization_id\", \"ops_temperaturereading\".\"cold_spot_id\", \"ops_temperaturereading\".\"work_date\", \"ops_temperaturereading\".\"value_c\", \"ops_temperaturereading"
+            },
+            {
+              "count": 6,
+              "sql": "BEGIN"
+            },
+            {
+              "count": 6,
+              "sql": "COMMIT"
+            },
+            {
+              "count": 4,
+              "sql": "SELECT \"ops_taskoccurrence\".\"id\", \"ops_taskoccurrence\".\"organization_id\", \"ops_taskoccurrence\".\"organization_task_id\", \"ops_taskoccurrence\".\"cadence\", \"ops_taskoccurrence\".\"period_start\", \"ops_taskoccurrence\".\"period_end"
+            }
+          ],
+          "row_count": 20,
+          "counts": {
+            "active": 4,
+            "done": 50,
+            "missed": 126
+          },
+          "samples": 3
+        },
+        "missed": {
+          "total_ms": 159.6150000113994,
+          "screen_ms": 149.01850000023842,
+          "view_ms": 177.23469994962215,
+          "template_ms": 10.59650001116097,
+          "scheduler_ms": 10.055899852886796,
+          "align_hygiene_ms": 0.0,
+          "align_temp_ms": 0.0,
+          "sql_count": 114,
+          "sql_count_with_template": 124,
+          "sql_ms": 79.0,
+          "duplicate_query_groups": 11,
+          "top_duplicate_queries": [
+            {
+              "count": 17,
+              "sql": "SELECT \"ops_temperaturedutyobligation\".\"id\", \"ops_temperaturedutyobligation\".\"organization_id\", \"ops_temperaturedutyobligation\".\"work_date\", \"ops_temperaturedutyobligation\".\"cold_spot_id\", \"ops_temperaturedutyobligation\""
+            },
+            {
+              "count": 12,
+              "sql": "SELECT \"ops_temperaturereading\".\"id\", \"ops_temperaturereading\".\"organization_id\", \"ops_temperaturereading\".\"cold_spot_id\", \"ops_temperaturereading\".\"work_date\", \"ops_temperaturereading\".\"value_c\", \"ops_temperaturereading"
+            },
+            {
+              "count": 12,
+              "sql": "SELECT \"ops_taskoccurrence\".\"id\", \"ops_taskoccurrence\".\"organization_id\", \"ops_taskoccurrence\".\"organization_task_id\", \"ops_taskoccurrence\".\"cadence\", \"ops_taskoccurrence\".\"period_start\", \"ops_taskoccurrence\".\"period_end"
+            },
+            {
+              "count": 11,
+              "sql": "SELECT N AS \"a\" FROM \"ops_taskdefinitionchecklistitem\" WHERE (\"ops_taskdefinitionchecklistitem\".\"definition_id\" = N AND \"ops_taskdefinitionchecklistitem\".\"organization_id\" IS NULL) LIMIT N"
+            },
+            {
+              "count": 11,
+              "sql": "SELECT \"organizations_organization\".\"id\", \"organizations_organization\".\"company_id\", \"organizations_organization\".\"name\", \"organizations_organization\".\"address\", \"organizations_organization\".\"slug\", \"organizations_organi"
+            },
+            {
+              "count": 6,
+              "sql": "BEGIN"
+            },
+            {
+              "count": 6,
+              "sql": "COMMIT"
+            },
+            {
+              "count": 4,
+              "sql": "SELECT \"ops_organizationtaskactivation\".\"id\", \"ops_organizationtaskactivation\".\"organization_task_id\", \"ops_organizationtaskactivation\".\"started_on\", \"ops_organizationtaskactivation\".\"ended_on\" FROM \"ops_organizationtask"
+            }
+          ],
+          "row_count": 20,
+          "counts": {
+            "active": 4,
+            "done": 50,
+            "missed": 126
+          },
+          "samples": 3
+        }
+      },
+      "inventory": {
+        "organization_tasks": 7,
+        "occurrences_by_status": {
+          "open": 4,
+          "done": 50,
+          "missed": 126,
+          "cancelled": 0
+        },
+        "occurrences_total": 180
+      },
+      "bottlenecks": [
+        "active: visok broj SQL upita (101)",
+        "active: 10 grupa ponovljenih upita",
+        "active: align_temperature_duty ~47ms",
+        "done: visok broj SQL upita (148)",
+        "done: 12 grupa ponovljenih upita",
+        "missed: visok broj SQL upita (114)",
+        "missed: 11 grupa ponovljenih upita",
+        "Svaki tab zove load_task_board (scheduler + OPEN/MISSED) iako je aktivan samo jedan tab.",
+        "count_missed_occurrences / _missed_occurrence_pks učitavaju sve MISSED u Python."
+      ]
+    },
+    "1000": {
+      "n_history": 1000,
+      "tabs": {
+        "active": {
+          "total_ms": 177.98230005428195,
+          "screen_ms": 168.86519989930093,
+          "view_ms": 151.9702000077814,
+          "template_ms": 9.117100154981017,
+          "scheduler_ms": 8.868000004440546,
+          "align_hygiene_ms": 3.2010998111218214,
+          "align_temp_ms": 54.895699955523014,
+          "sql_count": 101,
+          "sql_count_with_template": 111,
+          "sql_ms": 63.0,
+          "duplicate_query_groups": 10,
+          "top_duplicate_queries": [
+            {
+              "count": 24,
+              "sql": "SELECT \"ops_temperaturereading\".\"id\", \"ops_temperaturereading\".\"organization_id\", \"ops_temperaturereading\".\"cold_spot_id\", \"ops_temperaturereading\".\"work_date\", \"ops_temperaturereading\".\"value_c\", \"ops_temperaturereading"
+            },
+            {
+              "count": 11,
+              "sql": "SELECT \"ops_temperaturedutyobligation\".\"id\", \"ops_temperaturedutyobligation\".\"organization_id\", \"ops_temperaturedutyobligation\".\"work_date\", \"ops_temperaturedutyobligation\".\"cold_spot_id\", \"ops_temperaturedutyobligation\""
+            },
+            {
+              "count": 8,
+              "sql": "SELECT \"ops_taskoccurrence\".\"id\", \"ops_taskoccurrence\".\"organization_id\", \"ops_taskoccurrence\".\"organization_task_id\", \"ops_taskoccurrence\".\"cadence\", \"ops_taskoccurrence\".\"period_start\", \"ops_taskoccurrence\".\"period_end"
+            },
+            {
+              "count": 7,
+              "sql": "BEGIN"
+            },
+            {
+              "count": 7,
+              "sql": "COMMIT"
+            },
+            {
+              "count": 6,
+              "sql": "SAVEPOINT \"sN_xN\""
+            },
+            {
+              "count": 6,
+              "sql": "RELEASE SAVEPOINT \"sN_xN\""
+            },
+            {
+              "count": 4,
+              "sql": "SELECT \"ops_taskoccurrence\".\"id\", \"ops_taskoccurrence\".\"organization_id\", \"ops_taskoccurrence\".\"organization_task_id\", \"ops_taskoccurrence\".\"cadence\", \"ops_taskoccurrence\".\"period_start\", \"ops_taskoccurrence\".\"period_end"
+            }
+          ],
+          "row_count": 4,
+          "counts": {
+            "active": 4,
+            "done": 500,
+            "missed": 576
+          },
+          "samples": 3
+        },
+        "done": {
+          "total_ms": 256.2844001222402,
+          "screen_ms": 245.2504001557827,
+          "view_ms": 264.14730004034936,
+          "template_ms": 10.779500007629395,
+          "scheduler_ms": 9.521299973130226,
+          "align_hygiene_ms": 0.0,
+          "align_temp_ms": 0.0,
+          "sql_count": 148,
+          "sql_count_with_template": 158,
+          "sql_ms": 79.0,
+          "duplicate_query_groups": 12,
+          "top_duplicate_queries": [
+            {
+              "count": 27,
+              "sql": "SELECT \"ops_temperaturedutyobligation\".\"id\", \"ops_temperaturedutyobligation\".\"organization_id\", \"ops_temperaturedutyobligation\".\"work_date\", \"ops_temperaturedutyobligation\".\"cold_spot_id\", \"ops_temperaturedutyobligation\""
+            },
+            {
+              "count": 22,
+              "sql": "SELECT \"ops_taskoccurrence\".\"id\", \"ops_taskoccurrence\".\"organization_id\", \"ops_taskoccurrence\".\"organization_task_id\", \"ops_taskoccurrence\".\"cadence\", \"ops_taskoccurrence\".\"period_start\", \"ops_taskoccurrence\".\"period_end"
+            },
+            {
+              "count": 21,
+              "sql": "SELECT N AS \"a\" FROM \"ops_taskdefinitionchecklistitem\" WHERE (\"ops_taskdefinitionchecklistitem\".\"definition_id\" = N AND \"ops_taskdefinitionchecklistitem\".\"organization_id\" IS NULL) LIMIT N"
+            },
+            {
+              "count": 21,
+              "sql": "SELECT \"organizations_organization\".\"id\", \"organizations_organization\".\"company_id\", \"organizations_organization\".\"name\", \"organizations_organization\".\"address\", \"organizations_organization\".\"slug\", \"organizations_organi"
+            },
+            {
+              "count": 12,
+              "sql": "SELECT \"ops_temperaturereading\".\"id\", \"ops_temperaturereading\".\"organization_id\", \"ops_temperaturereading\".\"cold_spot_id\", \"ops_temperaturereading\".\"work_date\", \"ops_temperaturereading\".\"value_c\", \"ops_temperaturereading"
+            },
+            {
+              "count": 6,
+              "sql": "BEGIN"
+            },
+            {
+              "count": 6,
+              "sql": "COMMIT"
+            },
+            {
+              "count": 4,
+              "sql": "SELECT \"ops_taskoccurrence\".\"id\", \"ops_taskoccurrence\".\"organization_id\", \"ops_taskoccurrence\".\"organization_task_id\", \"ops_taskoccurrence\".\"cadence\", \"ops_taskoccurrence\".\"period_start\", \"ops_taskoccurrence\".\"period_end"
+            }
+          ],
+          "row_count": 20,
+          "counts": {
+            "active": 4,
+            "done": 500,
+            "missed": 576
+          },
+          "samples": 3
+        },
+        "missed": {
+          "total_ms": 244.67259994708002,
+          "screen_ms": 235.01499998383224,
+          "view_ms": 291.4765998721123,
+          "template_ms": 10.066600050777197,
+          "scheduler_ms": 9.643400087952614,
+          "align_hygiene_ms": 0.0,
+          "align_temp_ms": 0.0,
+          "sql_count": 114,
+          "sql_count_with_template": 124,
+          "sql_ms": 78.0,
+          "duplicate_query_groups": 11,
+          "top_duplicate_queries": [
+            {
+              "count": 17,
+              "sql": "SELECT \"ops_temperaturedutyobligation\".\"id\", \"ops_temperaturedutyobligation\".\"organization_id\", \"ops_temperaturedutyobligation\".\"work_date\", \"ops_temperaturedutyobligation\".\"cold_spot_id\", \"ops_temperaturedutyobligation\""
+            },
+            {
+              "count": 12,
+              "sql": "SELECT \"ops_temperaturereading\".\"id\", \"ops_temperaturereading\".\"organization_id\", \"ops_temperaturereading\".\"cold_spot_id\", \"ops_temperaturereading\".\"work_date\", \"ops_temperaturereading\".\"value_c\", \"ops_temperaturereading"
+            },
+            {
+              "count": 12,
+              "sql": "SELECT \"ops_taskoccurrence\".\"id\", \"ops_taskoccurrence\".\"organization_id\", \"ops_taskoccurrence\".\"organization_task_id\", \"ops_taskoccurrence\".\"cadence\", \"ops_taskoccurrence\".\"period_start\", \"ops_taskoccurrence\".\"period_end"
+            },
+            {
+              "count": 11,
+              "sql": "SELECT N AS \"a\" FROM \"ops_taskdefinitionchecklistitem\" WHERE (\"ops_taskdefinitionchecklistitem\".\"definition_id\" = N AND \"ops_taskdefinitionchecklistitem\".\"organization_id\" IS NULL) LIMIT N"
+            },
+            {
+              "count": 11,
+              "sql": "SELECT \"organizations_organization\".\"id\", \"organizations_organization\".\"company_id\", \"organizations_organization\".\"name\", \"organizations_organization\".\"address\", \"organizations_organization\".\"slug\", \"organizations_organi"
+            },
+            {
+              "count": 6,
+              "sql": "BEGIN"
+            },
+            {
+              "count": 6,
+              "sql": "COMMIT"
+            },
+            {
+              "count": 4,
+              "sql": "SELECT \"ops_organizationtaskactivation\".\"id\", \"ops_organizationtaskactivation\".\"organization_task_id\", \"ops_organizationtaskactivation\".\"started_on\", \"ops_organizationtaskactivation\".\"ended_on\" FROM \"ops_organizationtask"
+            }
+          ],
+          "row_count": 20,
+          "counts": {
+            "active": 4,
+            "done": 500,
+            "missed": 576
+          },
+          "samples": 3
+        }
+      },
+      "inventory": {
+        "organization_tasks": 7,
+        "occurrences_by_status": {
+          "open": 4,
+          "done": 500,
+          "missed": 576,
+          "cancelled": 0
+        },
+        "occurrences_total": 1080
+      },
+      "bottlenecks": [
+        "active: visok broj SQL upita (101)",
+        "active: 10 grupa ponovljenih upita",
+        "active: align_temperature_duty ~55ms",
+        "done: visok broj SQL upita (148)",
+        "done: 12 grupa ponovljenih upita",
+        "missed: visok broj SQL upita (114)",
+        "missed: 11 grupa ponovljenih upita",
+        "Svaki tab zove load_task_board (scheduler + OPEN/MISSED) iako je aktivan samo jedan tab.",
+        "count_missed_occurrences / _missed_occurrence_pks učitavaju sve MISSED u Python."
+      ]
+    }
+  },
+  "static_findings": [
+    "load_tasks_screen uvek zove load_task_board — ensure_occurrences + align_* na svakom GET.",
+    "ensure_occurrences: _find_occurrence SELECT po periodu → O(enabled_tasks × lookback=35).",
+    "_occurrence_board_qs: select_related + 4 prefetch-a; board učitava sve OPEN+MISSED.",
+    "HygieneCheck filter(organization=...) učitava sve checkove objekta.",
+    "t1: _temperature_duty_ui → temperature_duty_progress(ensure=True) po pojavi.",
+    "done: paginacija HISTORY_PAGE_SIZE=20; count_done je .count().",
+    "missed: paginacija liste, ali PK filter gradi se od svih MISSED.",
+    "Context processor access: accessible_locations(user) po requestu.",
+    "Middleware: Tenant, Impersonation, ViewAsReadOnly, ArchiveReadOnly."
+  ],
+  "indexes": {
+    "taskoccurrence": [
+      "Index (organization, status, period_start) — pokriva tab filtere.",
+      "UniqueConstraint periodic (organization, organization_task, period_start).",
+      "Nedostaje index (organization, status, done_at) za done sort."
+    ],
+    "explain_note": "Lokalno SQLite. Na PostgreSQL: EXPLAIN (ANALYZE) za board OPEN/MISSED, DONE ORDER BY done_at, MISSED exclude event, _find_occurrence equality."
+  },
+  "sqlite_vs_postgres": [
+    "SQLite brojevi su donja granica; PG ima veći cost po round-tripu.",
+    "N+1 (_find_occurrence) boli više na PG — uklapa se u document latency ~2.7s.",
+    "Chrome LCP/document latency ukazuju na TTFB (server), ne na font/CLS."
+  ]
+}

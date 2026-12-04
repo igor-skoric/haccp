@@ -18,7 +18,7 @@ from ops.receiving import (
     verify_goods_receipt,
 )
 from ops.scheduling import assign_organization_tasks
-from ops.temperatures import ensure_cold_spots, update_cold_spot_config
+from ops.temperatures import seed_default_cold_spots, update_cold_spot_config
 from organizations.access import accessible_locations, can_add_location
 from organizations.members import (
     can_assign_owner_role,
@@ -91,7 +91,7 @@ class ManagerRoleTests(TestCase):
         )
         for org in (cls.home, cls.branch):
             assign_organization_tasks(org, on_date=DAY)
-            ensure_cold_spots(org)
+            seed_default_cold_spots(org)
 
     def test_caps_and_user_role_mapping(self):
         self.assertTrue(role_has_cap(Membership.Role.MANAGER, CAP_OPERATE))

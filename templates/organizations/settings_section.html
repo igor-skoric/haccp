@@ -4,7 +4,7 @@
 
 {% block content %}
 <section class="section">
-  <div class="wrap narrow-read">
+  <div class="wrap">
     <h1>{{ section.title }}</h1>
 
     {% if section.slug == 'temperatura' %}
@@ -42,10 +42,17 @@
         </button>
       </div>
       {% for row in spot_rows %}
-        <article class="settings-spot-card">
+        <article class="settings-spot-card{% if not row.spot.is_active %} settings-spot-card-inactive{% endif %}">
           <div class="settings-spot-top">
             <div class="settings-spot-main">
-              <h3>{{ row.spot.display_name }}</h3>
+              <h3>
+                {{ row.spot.display_name }}
+                {% if row.spot.is_active %}
+                  <span class="settings-spot-status settings-spot-status-on">Aktivna</span>
+                {% else %}
+                  <span class="settings-spot-status settings-spot-status-off">Neaktivna</span>
+                {% endif %}
+              </h3>
               <p class="muted-inline">
                 {% if row.uses_default %}
                   {{ row.effective_min }}–{{ row.effective_max }} °C · podrazumevano
@@ -62,6 +69,9 @@
                 · interval {{ row.spot.expected_interval_minutes }} min
                 · tolerancija {{ row.spot.alarm_tolerance_minutes }} min
               </p>
+              {% if not row.spot.is_active %}
+                <p class="muted-inline">Neaktivna pozicija ne ulazi u dnevnu obavezu niti u nove alarme.</p>
+              {% endif %}
             </div>
             <div class="settings-spot-actions">
               <button
@@ -71,18 +81,100 @@
               >
                 Istorija promena
               </button>
-              <button
-                class="general-icon-btn"
-                type="button"
-                data-open-modal="{{ row.edit_modal_id }}"
-                aria-label="Izmeni {{ row.spot.display_name }}"
-                title="Izmeni"
-              >
-                {% include 'partials/icon.html' with name='pencil' css='btn-icon' %}
-              </button>
+              {% if row.spot.is_active %}
+                <button
+                  class="button button-ghost"
+                  type="button"
+                  data-open-modal="deactivate-spot-{{ row.spot.pk }}"
+                >
+                  Deaktiviraj
+                </button>
+                <button
+                  class="general-icon-btn"
+                  type="button"
+                  data-open-modal="{{ row.edit_modal_id }}"
+                  aria-label="Izmeni {{ row.spot.display_name }}"
+                  title="Izmeni"
+                >
+                  {% include 'partials/icon.html' with name='pencil' css='btn-icon' %}
+                </button>
+              {% else %}
+                <button
+                  class="button"
+                  type="button"
+                  data-open-modal="activate-spot-{{ row.spot.pk }}"
+                >
+                  Aktiviraj
+                </button>
+              {% endif %}
             </div>
           </div>
-          {% include 'organizations/_spot_edit_modal.html' with modal_id=row.edit_modal_id title=row.spot.display_name form=row.form spot_id=row.spot.pk note='Granice temperature (od–do) i monitoring za ovu mernu poziciju.' %}
+          {% if row.spot.is_active %}
+            {% include 'organizations/_spot_edit_modal.html' with modal_id=row.edit_modal_id title=row.spot.display_name form=row.form spot_id=row.spot.pk note='Granice temperature (od–do) i monitoring za ovu mernu poziciju.' %}
+          {% endif %}
+          <dialog class="modal" id="deactivate-spot-{{ row.spot.pk }}" aria-labelledby="deactivate-spot-{{ row.spot.pk }}-title">
+            <div class="modal-card">
+              <header class="modal-head">
+                <h2 id="deactivate-spot-{{ row.spot.pk }}-title">Deaktiviraj poziciju</h2>
+                <p class="lede">{{ row.spot.display_name }} — prestaje dnevna obaveza i novi alarmi. Otvoreni alarm mora prvo da se razreši.</p>
+              </header>
+              <form method="post" class="modal-form" novalidate>
+                {% csrf_token %}
+                <input type="hidden" name="action" value="set_spot_active">
+                <input type="hidden" name="spot_id" value="{{ row.spot.pk }}">
+                <input type="hidden" name="is_active" value="0">
+                <div class="modal-body stack-form">
+                  <div class="form-row">
+                    <label for="deactivate-spot-{{ row.spot.pk }}-reason">Razlog deaktivacije</label>
+                    <textarea
+                      id="deactivate-spot-{{ row.spot.pk }}-reason"
+                      name="active_change_reason"
+                      class="input"
+                      rows="2"
+                      maxlength="2000"
+                      required
+                      placeholder="Npr. kvar uređaja, privremeno van upotrebe"
+                    ></textarea>
+                  </div>
+                </div>
+                <div class="modal-actions">
+                  <button class="button" type="submit">Deaktiviraj</button>
+                  <button class="button button-ghost" type="button" data-close-modal>Otkaži</button>
+                </div>
+              </form>
+            </div>
+          </dialog>
+          <dialog class="modal" id="activate-spot-{{ row.spot.pk }}" aria-labelledby="activate-spot-{{ row.spot.pk }}-title">
+            <div class="modal-card">
+              <header class="modal-head">
+                <h2 id="activate-spot-{{ row.spot.pk }}-title">Aktiviraj poziciju</h2>
+                <p class="lede">{{ row.spot.display_name }} — vraća se u dnevnu obavezu i može ponovo da pokrene alarme.</p>
+              </header>
+              <form method="post" class="modal-form" novalidate>
+                {% csrf_token %}
+                <input type="hidden" name="action" value="set_spot_active">
+                <input type="hidden" name="spot_id" value="{{ row.spot.pk }}">
+                <input type="hidden" name="is_active" value="1">
+                <div class="modal-body stack-form">
+                  <div class="form-row">
+                    <label for="activate-spot-{{ row.spot.pk }}-reason">Napomena (opciono)</label>
+                    <textarea
+                      id="activate-spot-{{ row.spot.pk }}-reason"
+                      name="active_change_reason"
+                      class="input"
+                      rows="2"
+                      maxlength="2000"
+                      placeholder="Npr. uređaj popravljen"
+                    ></textarea>
+                  </div>
+                </div>
+                <div class="modal-actions">
+                  <button class="button" type="submit">Aktiviraj</button>
+                  <button class="button button-ghost" type="button" data-close-modal>Otkaži</button>
+                </div>
+              </form>
+            </div>
+          </dialog>
           <dialog class="modal" id="{{ row.history_modal_id }}" aria-labelledby="{{ row.history_modal_id }}-title">
             <div class="modal-card">
               <header class="modal-head">

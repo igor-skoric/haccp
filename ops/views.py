@@ -667,6 +667,8 @@ def tasks_page(request):
         'receiving': screen['receiving'],
         'receiving_available': screen['receiving_available'],
         'task_rows': screen['task_rows'],
+        'duty_rows': screen.get('duty_rows') or [],
+        'regular_task_rows': screen.get('regular_task_rows', screen['task_rows']),
         'page_obj': screen['page_obj'],
         'task_counts': screen['counts'],
         'missed_unexplained': screen.get('missed_unexplained', 0),

@@ -16,6 +16,7 @@ from ops.temperatures import (
     create_measurement_position,
     ensure_cold_spots,
     limits_for_spot,
+    set_cold_spot_active,
     update_cold_spot_config,
 )
 
@@ -66,6 +67,7 @@ from .platform import (
     companies_with_location_counts,
     create_platform_client,
     platform_overview_stats,
+    platform_recent_activities,
     reactivate_company,
 )
 from .rooms import create_room, delete_room, list_rooms, update_room
@@ -256,12 +258,26 @@ def platform_clients(request):
                 messages.success(request, f'Klijent {company.name} je kreiran.')
                 return redirect('platform_client_detail', pk=company.pk)
 
+    search_q = (request.GET.get('q') or '').strip()
     companies = companies_with_location_counts(archived=(tab == 'archived'))
+    if search_q:
+        companies = companies.filter(name__icontains=search_q)
+    companies = list(companies)
+    stats = platform_overview_stats()
+    recent_activities = platform_recent_activities(limit=8)
     return render(request, 'organizations/platform_clients.html', {
         'nav': 'clients',
         'companies': companies,
+        'companies_count': len(companies),
         'clients_tab': tab,
-        'stats': platform_overview_stats(),
+        'clients_search': search_q,
+        'stats': stats,
+        'quick_totals': {
+            'companies': stats['active_companies'] + stats['archived_companies'],
+            'locations': stats['locations_active'] + stats['locations_archived'],
+            'users': stats['users_total'],
+        },
+        'recent_activities': recent_activities,
         'create_form': create_form,
     })
 
@@ -681,8 +697,9 @@ def _location_page(request, org, company, *, back_url, nav, show_members, succes
             'edit_modal_id': f'edit-room-{room.pk}',
             'delete_modal_id': f'delete-room-{room.pk}',
         })
-    members = []
+    member_rows = []
     if show_members:
+        from accounts.profile import user_initials
         members = list(
             User.objects.filter(
                 Q(organization=org)
@@ -690,6 +707,14 @@ def _location_page(request, org, company, *, back_url, nav, show_members, succes
                 | Q(memberships__location=org)
             ).distinct().order_by('role', 'username')
         )
+        for member in members:
+            member_rows.append({
+                'user': member,
+                'initials': user_initials(member),
+                'display_name': member.get_full_name() or member.username,
+                'role_key': member.role,
+                'role_label': member.get_role_display(),
+            })
     org.refresh_from_db()
     preflight = None
     if can_edit and not org.is_archived:
@@ -711,7 +736,7 @@ def _location_page(request, org, company, *, back_url, nav, show_members, succes
         'archive_preflight': preflight,
         'is_archived': org.is_archived,
         'show_members': show_members,
-        'members': members,
+        'member_rows': member_rows,
         'back_url': back_url,
     })
 
@@ -1102,14 +1127,20 @@ def settings_section(request, section):
                         **spot_form.cleaned_data,
                     )
                 except ValidationError as exc:
-                    messages.error(
-                        request,
-                        exc.messages[0] if getattr(exc, 'messages', None) else str(exc),
-                    )
+                    seen = set()
                     if hasattr(exc, 'message_dict'):
                         for msgs in exc.message_dict.values():
                             for msg in msgs:
+                                if msg not in seen:
+                                    messages.error(request, msg)
+                                    seen.add(msg)
+                    elif getattr(exc, 'messages', None):
+                        for msg in exc.messages:
+                            if msg not in seen:
                                 messages.error(request, msg)
+                                seen.add(msg)
+                    else:
+                        messages.error(request, str(exc))
                 else:
                     messages.success(request, f'Sačuvano: {spot}.')
                     return redirect(_with_org(
@@ -1136,6 +1167,41 @@ def settings_section(request, section):
                     organizations,
                     org,
                 ))
+        elif action == 'set_spot_active':
+            spot = get_object_or_404(
+                ColdSpot,
+                pk=request.POST.get('spot_id'),
+                organization=org,
+            )
+            want_active = (request.POST.get('is_active') or '').strip() == '1'
+            reason = (request.POST.get('active_change_reason') or '').strip()
+            try:
+                set_cold_spot_active(
+                    org,
+                    request.user,
+                    spot,
+                    is_active=want_active,
+                    reason=reason,
+                )
+            except ValidationError as exc:
+                messages.error(
+                    request,
+                    exc.messages[0] if getattr(exc, 'messages', None) else str(exc),
+                )
+                if hasattr(exc, 'message_dict'):
+                    for msgs in exc.message_dict.values():
+                        for msg in msgs:
+                            messages.error(request, msg)
+            else:
+                if want_active:
+                    messages.success(request, f'Aktivirana je pozicija {spot.display_name}.')
+                else:
+                    messages.success(request, f'Deaktivirana je pozicija {spot.display_name}.')
+            return redirect(_with_org(
+                reverse('settings_section', args=[section]),
+                organizations,
+                org,
+            ))
         elif request.method == 'POST':
             form = spec['form'](request.POST, instance=cfg)
             if form.is_valid():
@@ -1152,9 +1218,9 @@ def settings_section(request, section):
 
         for spot in (
             ColdSpot.objects
-            .filter(organization=org, is_active=True)
+            .filter(organization=org)
             .select_related('room')
-            .order_by('sort_order', 'pk')
+            .order_by('-is_active', 'sort_order', 'pk')
         ):
             form_obj = (
                 spot_form

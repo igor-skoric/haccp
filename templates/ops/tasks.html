@@ -52,12 +52,21 @@
     </nav>
 
     {% if tasks_tab == 'active' %}
-      {% if task_rows %}
-        <div class="task-list">
-          {% for task in task_rows %}
-            {% include 'ops/_task_row.html' with task=task next='tasks' from_key=from_key duty_detail=True can_configure=can_configure %}
-          {% endfor %}
-        </div>
+      {% if duty_rows or regular_task_rows %}
+        {% if duty_rows %}
+          <div class="task-duty-stack">
+            {% for task in duty_rows %}
+              {% include 'ops/_task_row.html' with task=task next='tasks' from_key=from_key duty_detail=True can_configure=can_configure %}
+            {% endfor %}
+          </div>
+        {% endif %}
+        {% if regular_task_rows %}
+          <div class="task-list">
+            {% for task in regular_task_rows %}
+              {% include 'ops/_task_row.html' with task=task next='tasks' from_key=from_key duty_detail=True can_configure=can_configure %}
+            {% endfor %}
+          </div>
+        {% endif %}
       {% else %}
         {% include 'partials/_empty_state.html' with icon='tasks' title='Nema aktivnih zadataka za danas.' description='Svi zadaci su završeni ili nisu planirani za danas.' %}
       {% endif %}

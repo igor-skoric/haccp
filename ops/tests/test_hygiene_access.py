@@ -8,7 +8,7 @@ from accounts.models import User
 from ops.hygiene import seed_lines
 from ops.models import HygieneCheck, TaskOccurrence
 from ops.scheduling import assign_organization_tasks, ensure_occurrences
-from ops.temperatures import seed_default_cold_spots, record_temperature
+from ops.temperatures import record_temperature, seed_default_cold_spots
 from organizations.models import Industry, Organization
 
 
@@ -37,6 +37,7 @@ class HygieneAccessTests(TestCase):
         )
         cls.work_date = timezone.localdate()
         assign_organization_tasks(cls.org_a, on_date=cls.work_date)
+        seed_default_cold_spots(cls.org_a)
         ensure_occurrences(cls.org_a, today=cls.work_date)
         cls.check = HygieneCheck.objects.create(
             organization=cls.org_a,
@@ -47,6 +48,7 @@ class HygieneAccessTests(TestCase):
 
     def test_task_records_actor_without_rewriting_it(self):
         assign_organization_tasks(self.org_a)
+        seed_default_cold_spots(self.org_a)
         self.client.force_login(self.staff_a)
         self.client.get(reverse('today'))
         occurrence = TaskOccurrence.objects.get(

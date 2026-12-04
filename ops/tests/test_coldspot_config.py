@@ -15,7 +15,7 @@ from ops.temperatures import (
     record_temperature,
     update_cold_spot_config,
 )
-from organizations.models import Industry, Organization, OrganizationSettings
+from organizations.models import Industry, Organization, OrganizationSettings, Room
 
 
 class ColdSpotConfigTests(TestCase):
@@ -376,7 +376,10 @@ class ColdSpotConfigTests(TestCase):
 
     def test_settings_page_shows_spot_forms_for_owner(self):
         self.client.force_login(self.owner_a)
-        page = self.client.get(reverse('settings_section', args=['temperatura']))
+        page = self.client.get(
+            reverse('settings_section', args=['temperatura']),
+            secure=True,
+        )
         self.assertEqual(page.status_code, 200)
         self.assertContains(page, 'csrfmiddlewaretoken')
         self.assertContains(page, 'Merne pozicije')
@@ -388,6 +391,77 @@ class ColdSpotConfigTests(TestCase):
         self.assertContains(page, 'Ručni unos')
         self.assertContains(page, 'Prostorija')
         self.assertContains(page, 'Istorija promena')
+        self.assertContains(page, 'Aktivna')
+        self.assertContains(page, 'Deaktiviraj')
+        self.assertContains(page, f'data-open-modal="deactivate-spot-{self.spot_a1.pk}"')
+
+    def test_owner_can_deactivate_and_reactivate_spot_from_settings(self):
+        self.client.force_login(self.owner_a)
+        url = reverse('settings_section', args=['temperatura'])
+        deactivate = self.client.post(
+            url,
+            {
+                'action': 'set_spot_active',
+                'spot_id': str(self.spot_a1.pk),
+                'is_active': '0',
+                'active_change_reason': 'Kvar uređaja',
+            },
+            secure=True,
+        )
+        self.assertEqual(deactivate.status_code, 302)
+        self.spot_a1.refresh_from_db()
+        self.assertFalse(self.spot_a1.is_active)
+
+        page = self.client.get(url, secure=True)
+        self.assertContains(page, 'Neaktivna')
+        self.assertContains(page, f'data-open-modal="activate-spot-{self.spot_a1.pk}"')
+        self.assertContains(
+            page,
+            'Neaktivna pozicija ne ulazi u dnevnu obavezu niti u nove alarme.',
+        )
+        self.assertNotContains(page, f'data-open-modal="edit-spot-{self.spot_a1.pk}"')
+
+        activate = self.client.post(
+            url,
+            {
+                'action': 'set_spot_active',
+                'spot_id': str(self.spot_a1.pk),
+                'is_active': '1',
+                'active_change_reason': 'Uređaj popravljen',
+            },
+            secure=True,
+        )
+        self.assertEqual(activate.status_code, 302)
+        self.spot_a1.refresh_from_db()
+        self.assertTrue(self.spot_a1.is_active)
+
+    def test_room_change_without_reason_when_limits_use_org_defaults(self):
+        """Promena prostorije ne sme da traži razlog zbog prefill-a org granica."""
+        self.assertIsNone(self.spot_a1.temp_min_c)
+        self.assertIsNone(self.spot_a1.temp_max_c)
+        other_room = Room.objects.create(
+            organization=self.org_a,
+            name='Magacin filter bug',
+            sort_order=90,
+        )
+        self.client.force_login(self.owner_a)
+        response = self.client.post(
+            reverse('settings_section', args=['temperatura']),
+            self._spot_payload(
+                self.spot_a1,
+                room=other_room.pk,
+                config_change_reason='',
+                # Forma u UI šalje org default kad su spot granice None.
+                temp_min_c=Decimal('2.0'),
+                temp_max_c=Decimal('8.0'),
+            ),
+            secure=True,
+        )
+        self.assertEqual(response.status_code, 302)
+        self.spot_a1.refresh_from_db()
+        self.assertEqual(self.spot_a1.room_id, other_room.pk)
+        self.assertIsNone(self.spot_a1.temp_min_c)
+        self.assertIsNone(self.spot_a1.temp_max_c)
 
     def test_position_without_device_accepts_manual_reading(self):
         spot = create_measurement_position(

@@ -161,10 +161,84 @@ def reactivate_company(company, user, *, reason=''):
 def companies_with_location_counts(*, archived=False):
     """Lista firmi sa brojem lokacija (aktivnih / ukupno za prikaz)."""
     qs = Company.objects.annotate(
-        locations_total=Count('locations'),
-        locations_active_count=Count('locations', filter=Q(locations__archived_at__isnull=True)),
-        locations_archived_count=Count('locations', filter=Q(locations__archived_at__isnull=False)),
+        locations_total=Count('locations', distinct=True),
+        locations_active_count=Count(
+            'locations',
+            filter=Q(locations__archived_at__isnull=True),
+            distinct=True,
+        ),
+        locations_archived_count=Count(
+            'locations',
+            filter=Q(locations__archived_at__isnull=False),
+            distinct=True,
+        ),
+        owners_count=Count(
+            'memberships__user_id',
+            filter=Q(
+                memberships__role=Membership.Role.OWNER,
+                memberships__location__isnull=True,
+            ),
+            distinct=True,
+        ),
     ).order_by('name')
     if archived:
         return qs.filter(archived_at__isnull=False)
     return qs.filter(archived_at__isnull=True)
+
+
+def platform_recent_activities(*, limit=8):
+    """Stvarni audit događaji za hub — prazno ako nema zapisa."""
+    from .models import PlatformSupportEvent
+
+    rows = []
+    for event in (
+        PlatformSupportEvent.objects
+        .select_related('actor', 'organization', 'company')
+        .order_by('-at', '-pk')[:limit]
+    ):
+        actor = (
+            (event.actor.get_full_name() or event.actor.username)
+            if event.actor_id
+            else 'Sistem'
+        )
+        company_name = (
+            event.company.name
+            if event.company_id
+            else (event.organization.company.name if event.organization_id else '')
+        )
+        location_name = event.organization.name if event.organization_id else ''
+        if event.event_type == PlatformSupportEvent.EventType.ENTER_WORK:
+            title = 'Ulazak u podršku'
+            detail = f'{actor} · {company_name}' + (f' · {location_name}' if location_name else '')
+        else:
+            title = 'Izlazak iz podrške'
+            detail = f'{actor} · {company_name}' + (f' · {location_name}' if location_name else '')
+        rows.append({
+            'at': event.at,
+            'title': title,
+            'detail': detail,
+            'kind': 'support',
+        })
+
+    for event in (
+        OrganizationLifecycleEvent.objects
+        .select_related('actor', 'organization', 'company')
+        .order_by('-at', '-pk')[:limit]
+    ):
+        actor = (
+            (event.actor.get_full_name() or event.actor.username)
+            if event.actor_id
+            else 'Sistem'
+        )
+        company_name = event.company.name if event.company_id else ''
+        location_name = event.organization.name if event.organization_id else ''
+        target = company_name or location_name or '—'
+        rows.append({
+            'at': event.at,
+            'title': event.get_event_type_display(),
+            'detail': f'{actor} · {target}',
+            'kind': 'lifecycle',
+        })
+
+    rows.sort(key=lambda row: (row['at'], row['title']), reverse=True)
+    return rows[:limit]

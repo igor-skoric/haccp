@@ -8,7 +8,7 @@ from accounts.permissions import can_configure, can_manage_members, can_operate
 from ops.models import HygieneCheck, TaskOccurrence
 from ops.scheduling import assign_organization_tasks
 from ops.hygiene import seed_lines
-from ops.temperatures import ensure_cold_spots, record_temperature
+from ops.temperatures import record_temperature, seed_default_cold_spots
 from organizations.models import Industry, Organization, OrganizationSettings
 from django.utils import timezone
 
@@ -250,6 +250,7 @@ class AccessTests(TestCase):
         self.check_b.refresh_from_db()
         self.assertEqual(self.check_b.note, 'beta')
         assign_organization_tasks(self.org_a)
+        seed_default_cold_spots(self.org_a)
         self.client.get(reverse('today'))
         occurrence = TaskOccurrence.objects.get(
             organization=self.org_a,
@@ -257,7 +258,7 @@ class AccessTests(TestCase):
             status=TaskOccurrence.Status.OPEN,
         )
         moment = timezone.now()
-        for spot in ensure_cold_spots(self.org_a):
+        for spot in seed_default_cold_spots(self.org_a):
             record_temperature(self.org_a, self.staff_a, spot, '4.0', when=moment)
         occurrence.refresh_from_db()
         self.assertEqual(occurrence.status, TaskOccurrence.Status.DONE)

@@ -10,7 +10,7 @@ from accounts.impersonation import VIEW_AS_SESSION_KEY
 from accounts.models import User
 from ops.models import TemperatureReading
 from ops.scheduling import assign_organization_tasks
-from ops.temperatures import ensure_cold_spots
+from ops.temperatures import ensure_cold_spots, seed_default_cold_spots
 from organizations.access import WORK_MODE_SESSION_KEY
 from organizations.members import create_company_user, deactivate_company_member
 from organizations.models import Industry, Membership, Organization, PlatformSupportEvent
@@ -316,7 +316,7 @@ class Admin4FinalQaTests(TestCase):
         self.assertEqual(entered.status_code, 302)
         self.assertEqual(self.client.session[WORK_MODE_SESSION_KEY], self.home.pk)
 
-        spot = ensure_cold_spots(self.home)[0]
+        spot = seed_default_cold_spots(self.home)[0]
         hist = reverse('temperature_spot_history', args=[spot.pk])
         posted = self.client.post(hist, {
             'value_c': '4.2',
@@ -352,7 +352,7 @@ class Admin4FinalQaTests(TestCase):
         self.assertEqual(started.status_code, 302)
         self.assertEqual(int(self.client.session[VIEW_AS_SESSION_KEY]), self.staff.pk)
 
-        spot = ensure_cold_spots(self.home)[0]
+        spot = seed_default_cold_spots(self.home)[0]
         before = TemperatureReading.objects.filter(organization=self.home).count()
         posted = self.client.post(reverse('temperature_spot_history', args=[spot.pk]), {
             'value_c': '3.8',

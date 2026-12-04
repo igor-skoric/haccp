@@ -50,6 +50,9 @@ class TaskScreenTests(TestCase):
         # Dnevni zadaci od ekranskog dana; NP/MP od početka tekućeg perioda.
         assign_organization_tasks(self.org, on_date=NOW.date())
         assign_organization_tasks(self.other_org, on_date=NOW.date())
+        # Objekat kreće bez default pozicija — seed radi OPEN t1 (inače N/A cancel).
+        seed_default_cold_spots(self.org)
+        seed_default_cold_spots(self.other_org)
         for org, code, started in (
             (self.org, 't2w', WEEK_STARTED),
             (self.org, 't2m', ORG_STARTED),
@@ -277,7 +280,6 @@ class TaskScreenTests(TestCase):
         with self.at_screen_time():
             home = self.client.get(reverse('today'))
             missed_tab = self.client.get(reverse('tasks') + '?tab=missed')
-        self.assertContains(home, 'Zaostalo')
         self.assertContains(home, 'Zaostale obaveze')
         self.assertContains(missed_tab, 'Propušteno')
         missed = TaskOccurrence.objects.get(

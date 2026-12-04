@@ -5,7 +5,7 @@ from accounts.forms import RegistrationForm
 from accounts.models import User
 from accounts.permissions import can_configure, can_operate
 from ops.models import TemperatureReading
-from ops.temperatures import ensure_cold_spots, record_temperature
+from ops.temperatures import record_temperature, seed_default_cold_spots
 from organizations.access import ACTIVE_LOCATION_SESSION_KEY, WORK_MODE_SESSION_KEY
 from organizations.models import Company, Industry, Membership, Organization
 
@@ -199,7 +199,8 @@ class LocationAccessTests(TestCase):
         self.client.force_login(self.admin)
         response = self.client.get(reverse('platform_clients'))
         company_url = reverse('platform_client_detail', args=[self.company.pk])
-        self.assertEqual(response.content.decode().count(f'href="{company_url}"'), 1)
+        # Mobile + desktop markup each link to the same company detail.
+        self.assertEqual(response.content.decode().count(f'href="{company_url}"'), 2)
         self.assertContains(response, '2 aktivnih')
         self.assertNotContains(response, 'Filijala')
         self.assertNotContains(
@@ -247,7 +248,7 @@ class LocationAccessTests(TestCase):
         self.assertEqual(self.home.address, 'Cara Dušana 10')
 
     def test_platform_admin_delete_location_is_rejected_history_kept(self):
-        spot = ensure_cold_spots(self.home)[0]
+        spot = seed_default_cold_spots(self.home)[0]
         reading = record_temperature(self.home, self.owner, spot, '4.0')
         self.client.force_login(self.admin)
         response = self.client.post(
@@ -272,7 +273,7 @@ class LocationAccessTests(TestCase):
             organization=self.home,
             status=TaskOccurrence.Status.OPEN,
         ).update(due_at=timezone.now() + timedelta(hours=8))
-        spot = ensure_cold_spots(self.home)[0]
+        spot = seed_default_cold_spots(self.home)[0]
         reading = record_temperature(self.home, self.owner, spot, '4.0')
         self.client.force_login(self.admin)
         response = self.client.post(

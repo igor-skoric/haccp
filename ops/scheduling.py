@@ -12,15 +12,22 @@ OPEN obaveza i ne postaje MISSED. Prvi puni period posle aktivacije radi
 normalno. Istorijski zapisi se ne brišu ni ne prepravljaju ovde.
 """
 
+from contextvars import ContextVar
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
-from django.db.models import F
+from django.db.models import F, Prefetch
 from django.utils import timezone
 
-from ops.models import OrganizationTask, TaskDefinition, TaskOccurrence, task_clock_date
+from ops.models import (
+    OrganizationTask,
+    OrganizationTaskActivation,
+    TaskDefinition,
+    TaskOccurrence,
+    task_clock_date,
+)
 
 BELGRADE = ZoneInfo('Europe/Belgrade')
 LOOKBACK_DAYS = 35
@@ -32,6 +39,11 @@ PERIODIC = (
 )
 # Prazno dok ne postoji stvarna provera senzora ili alarma.
 IMPLEMENTED_AUTO_KEYS = frozenset()
+
+# GET fallback: ne ponavljaj ensure u istom requestu; watermark cron-a za među-request.
+_ensure_request_keys: ContextVar[set | None] = ContextVar(
+    'haccp_ensure_display_keys', default=None,
+)
 
 
 def assign_organization_tasks(organization, *, on_date=None):
@@ -79,6 +91,9 @@ def ensure_occurrences(organization, *, today=None, lookback_days=LOOKBACK_DAYS)
     aktivacijom; delimični periodi se ne kreiraju. Istekli OPEN se zatvara
     u MISSED samo ako bi današnja pravila taj period i dalje smatrala dugom
     — delimični istorijski OPEN ostaje netaknut.
+
+    Postojeći zapisi se učitavaju grupno (mapa po task+period_start), bez
+    SELECT-a po periodu. IntegrityError put i dalje koristi _find_occurrence.
     """
     if organization is not None and getattr(organization, 'is_archived', False):
         return 0
@@ -87,11 +102,20 @@ def ensure_occurrences(organization, *, today=None, lookback_days=LOOKBACK_DAYS)
     created = 0
     with transaction.atomic():
         normalize_legacy_weekly(organization)
-        tasks = (
+        tasks = list(
             OrganizationTask.objects
             .filter(organization=organization, enabled=True, definition__is_active=True)
             .select_related('definition')
+            .prefetch_related(
+                Prefetch(
+                    'activations',
+                    queryset=OrganizationTaskActivation.objects.order_by('started_on', 'pk'),
+                )
+            )
             .order_by('definition__sort_order', 'definition__code', 'pk')
+        )
+        existing_map = _existing_occurrence_map(
+            organization, today=today, lookback_days=lookback_days,
         )
         for org_task in tasks:
             if not _generates(org_task):
@@ -101,12 +125,13 @@ def ensure_occurrences(organization, *, today=None, lookback_days=LOOKBACK_DAYS)
             _close_expired(organization, org_task, today, floor, activations)
             schedule = _schedule(org_task)
             for period in _periods(schedule, today, lookback_days):
-                if _find_occurrence(organization, org_task, period['period_start']) is not None:
+                map_key = (org_task.pk, period['period_start'])
+                if map_key in existing_map:
                     continue
                 status = _status_for_period(period, today, floor, activations)
                 if status is None:
                     continue
-                _row, was_created = _save_new_occurrence(
+                row, was_created = _save_new_occurrence(
                     organization=organization,
                     organization_task=org_task,
                     cadence=schedule['cadence'],
@@ -116,9 +141,107 @@ def ensure_occurrences(organization, *, today=None, lookback_days=LOOKBACK_DAYS)
                     appear_at=period.get('appear_at'),
                     status=status,
                 )
+                existing_map[map_key] = row.pk
                 if was_created:
                     created += 1
     return created
+
+
+def begin_display_ensure_scope():
+    """Otvori request-scope za dedup ensure_occurrences_for_display."""
+    return _ensure_request_keys.set(set())
+
+
+def end_display_ensure_scope(token):
+    _ensure_request_keys.reset(token)
+
+
+def display_ensure_scope_active() -> bool:
+    return _ensure_request_keys.get() is not None
+
+
+def invalidate_task_sync_watermark(organization, *, today=None):
+    """Posle izmene zadatka/aktivacije: sledeći GET display ensure mora da radi.
+
+    Cron watermark (last_success_date >= today) inače preskače ensure na GET-u.
+    Ako vlasnik isti dan uključi/kreira/izmeni obavezu, watermark se pomera
+    unazad za 1 dan da se pojave formiraju po postojećim pravilima.
+    """
+    if organization is None:
+        return
+    from ops.models import OrganizationTaskSyncState
+    # Pomeri postojeći watermark unazad (nezavisno od wall-clock vs test clock).
+    rows = list(
+        OrganizationTaskSyncState.objects
+        .filter(organization_id=organization.pk)
+        .exclude(last_success_date__isnull=True)
+    )
+    for state in rows:
+        state.last_success_date = state.last_success_date - timedelta(days=1)
+        state.save(update_fields=['last_success_date'])
+
+
+def ensure_occurrences_for_display(
+    organization,
+    *,
+    today=None,
+    lookback_days=LOOKBACK_DAYS,
+    force=False,
+):
+    """GET fallback za UI: isti ensure, uz watermark + request dedup.
+
+    - Ako cron watermark (OrganizationTaskSyncState.last_success_date) pokriva
+      today, ne radi ponovo (cron je pouzdan za taj dan).
+    - Inače radi ensure (oporavak kad cron ne radi ili kasni).
+    - Unutar istog requesta ne ponavlja ensure (tabovi / višestruki board load).
+    - Izmena/aktivacija zadatka zove invalidate_task_sync_watermark.
+    Batch mapa u ensure_occurrences drži ponovljeni GET jeftinim kad nema praznina.
+    """
+    if organization is None or getattr(organization, 'is_archived', False):
+        return 0
+    if today is None:
+        today = timezone.localtime(timezone.now(), BELGRADE).date()
+    key = (organization.pk, today.isoformat())
+
+    request_keys = _ensure_request_keys.get()
+    if request_keys is not None and key in request_keys:
+        return 0
+
+    if not force:
+        from ops.models import OrganizationTaskSyncState
+        state = (
+            OrganizationTaskSyncState.objects
+            .filter(organization_id=organization.pk)
+            .only('last_success_date')
+            .first()
+        )
+        if state is not None and state.last_success_date and state.last_success_date >= today:
+            if request_keys is not None:
+                request_keys.add(key)
+            return 0
+
+    created = ensure_occurrences(
+        organization, today=today, lookback_days=lookback_days,
+    )
+    if request_keys is not None:
+        request_keys.add(key)
+    return created
+
+
+def _existing_occurrence_map(organization, *, today, lookback_days):
+    """Jedan upit: (organization_task_id, period_start) → occurrence pk."""
+    window_start = today - timedelta(days=lookback_days + 40)
+    rows = (
+        TaskOccurrence.objects
+        .filter(
+            organization=organization,
+            cadence__in=PERIODIC,
+            period_start__gte=window_start,
+            period_start__lte=today,
+        )
+        .values_list('organization_task_id', 'period_start', 'pk')
+    )
+    return {(task_id, period_start): pk for task_id, period_start, pk in rows}
 
 
 def review_missed_occurrences(organization=None):

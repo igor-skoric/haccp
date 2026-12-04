@@ -156,15 +156,19 @@ class TemperatureDutyUiTests(TestCase):
             self.assertEqual(row['temperature_duty']['state'], 'complete')
             self.assertFalse(row['can_confirm'])
 
-    def test_temperatures_strip_uses_duty_not_room_filter(self):
+    def test_temperatures_page_shows_summary_stats_not_duty_strip(self):
         spots = self.spots()
         self.measure(spots[:2])
         with patch('ops.temperature_duty.timezone.now', return_value=NOW):
             with patch('django.utils.timezone.now', return_value=NOW):
                 page = self.client.get(reverse('temperatures'))
                 filtered = self.client.get(reverse('temperatures') + f'?prostorija={spots[0].room_id}')
-        self.assertContains(page, 'Dnevna kontrola: 2/4 izmereno')
-        self.assertContains(filtered, 'Dnevna kontrola: 2/4 izmereno')
+        self.assertNotContains(page, 'Dnevna kontrola:')
+        self.assertNotContains(filtered, 'Dnevna kontrola:')
+        self.assertContains(page, 'temps-stats')
+        self.assertEqual(len(page.context['temp_summary']), 3)
+        # Strip je uklonjen; summary brojači ostaju za ceo objekat i uz filter prostorije.
+        self.assertEqual(len(filtered.context['temp_summary']), 3)
 
     def test_oor_status_label_in_items(self):
         spots = self.spots()

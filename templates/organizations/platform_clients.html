@@ -3,8 +3,9 @@
 {% block title %}Klijenti · HACCP{% endblock %}
 
 {% block content %}
-<section class="section">
-  <div class="wrap narrow-read">
+<section class="section clients-admin">
+  {# —— Mobilni / postojeći prikaz (<1024) —— #}
+  <div class="platform-panel clients-admin-mobile">
     <div class="page-header client-head">
       <div>
         <h1>Klijenti</h1>
@@ -50,8 +51,8 @@
     </div>
 
     <nav class="filter-tabs tabs-cols-2" aria-label="Status klijenata">
-      <a class="filter-tab{% if clients_tab == 'active' %} is-on{% endif %}" href="?tab=active">Aktivni</a>
-      <a class="filter-tab{% if clients_tab == 'archived' %} is-on{% endif %}" href="?tab=archived">Arhivirani</a>
+      <a class="filter-tab{% if clients_tab == 'active' %} is-on{% endif %}" href="?tab=active{% if clients_search %}&amp;q={{ clients_search|urlencode }}{% endif %}">Aktivni</a>
+      <a class="filter-tab{% if clients_tab == 'archived' %} is-on{% endif %}" href="?tab=archived{% if clients_search %}&amp;q={{ clients_search|urlencode }}{% endif %}">Arhivirani</a>
     </nav>
 
     <div class="settings-list">
@@ -79,52 +80,220 @@
         {% endif %}
       {% endfor %}
     </div>
-
-    <dialog class="modal" id="create-client" aria-labelledby="create-client-title"{% if create_form.errors %} data-open{% endif %}>
-      <div class="modal-card">
-        <header class="modal-head">
-          <h2 id="create-client-title">Novi klijent</h2>
-          <p class="lede">Firma, prva lokacija i nalog vlasnika u jednom koraku.</p>
-        </header>
-        <form method="post" class="modal-form" novalidate>
-          {% csrf_token %}
-          <input type="hidden" name="action" value="create_client">
-          <div class="modal-body stack-form">
-            {% if create_form.non_field_errors %}
-              <div class="warn-note">{{ create_form.non_field_errors }}</div>
-            {% endif %}
-            {% for field in create_form %}
-              {% if field.name == 'owner_password1' or field.name == 'owner_password2' %}
-                <div class="form-row form-row-half">
-                  <label for="{{ field.id_for_label }}">{{ field.label }}</label>
-                  <div class="password-input">
-                    {{ field }}
-                    {% include 'partials/password_toggle.html' %}
-                  </div>
-                  {{ field.errors }}
-                </div>
-              {% elif field.name == 'owner_first_name' or field.name == 'owner_last_name' %}
-                <div class="form-row form-row-half">
-                  <label for="{{ field.id_for_label }}">{{ field.label }}</label>
-                  {{ field }}
-                  {{ field.errors }}
-                </div>
-              {% else %}
-                <div class="form-row">
-                  <label for="{{ field.id_for_label }}">{{ field.label }}</label>
-                  {{ field }}
-                  {{ field.errors }}
-                </div>
-              {% endif %}
-            {% endfor %}
-          </div>
-          <div class="modal-actions">
-            <button class="button" type="submit">Kreiraj</button>
-            <button class="button button-ghost" type="button" data-close-modal>Otkaži</button>
-          </div>
-        </form>
-      </div>
-    </dialog>
   </div>
+
+  {# —— Desktop administratorski panel (≥1024) —— #}
+  <div class="clients-admin-desktop platform-panel">
+    <div class="clients-desk-header">
+      <div>
+        <h1>Klijenti</h1>
+        <p class="lede">Pregled firmi i objekata. Novi klijent dobija firmu, prvu lokaciju i vlasnika.</p>
+      </div>
+      <button class="button" type="button" data-open-modal="create-client">
+        {% include 'partials/icon.html' with name='plus' css='btn-icon' %}
+        Novi klijent
+      </button>
+    </div>
+
+    <div class="clients-desk-stats" aria-label="Pregled statistike">
+      <article class="clients-desk-stat">
+        <span class="clients-desk-stat-icon" aria-hidden="true">{% include 'partials/icon.html' with name='building' css='ui-icon' %}</span>
+        <div>
+          <span class="clients-desk-stat-k">Aktivne firme</span>
+          <strong class="clients-desk-stat-v">{{ stats.active_companies }}</strong>
+        </div>
+      </article>
+      <article class="clients-desk-stat">
+        <span class="clients-desk-stat-icon" aria-hidden="true">{% include 'partials/icon.html' with name='archive' css='ui-icon' %}</span>
+        <div>
+          <span class="clients-desk-stat-k">Arhivirane</span>
+          <strong class="clients-desk-stat-v">{{ stats.archived_companies }}</strong>
+        </div>
+      </article>
+      <article class="clients-desk-stat">
+        <span class="clients-desk-stat-icon" aria-hidden="true">{% include 'partials/icon.html' with name='pin' css='ui-icon' %}</span>
+        <div>
+          <span class="clients-desk-stat-k">Lokacije</span>
+          <strong class="clients-desk-stat-v">{{ stats.locations_active }}</strong>
+        </div>
+      </article>
+      <article class="clients-desk-stat">
+        <span class="clients-desk-stat-icon" aria-hidden="true">{% include 'partials/icon.html' with name='users' css='ui-icon' %}</span>
+        <div>
+          <span class="clients-desk-stat-k">Korisnici</span>
+          <strong class="clients-desk-stat-v">{{ stats.users_total }}</strong>
+        </div>
+      </article>
+      <article class="clients-desk-stat">
+        <span class="clients-desk-stat-icon" aria-hidden="true">{% include 'partials/icon.html' with name='user' css='ui-icon' %}</span>
+        <div>
+          <span class="clients-desk-stat-k">Vlasnici</span>
+          <strong class="clients-desk-stat-v">{{ stats.users_owner }}</strong>
+        </div>
+      </article>
+      <article class="clients-desk-stat">
+        <span class="clients-desk-stat-icon" aria-hidden="true">{% include 'partials/icon.html' with name='sliders' css='ui-icon' %}</span>
+        <div>
+          <span class="clients-desk-stat-k">Menadžeri</span>
+          <strong class="clients-desk-stat-v">{{ stats.users_manager }}</strong>
+        </div>
+      </article>
+      <article class="clients-desk-stat">
+        <span class="clients-desk-stat-icon" aria-hidden="true">{% include 'partials/icon.html' with name='users' css='ui-icon' %}</span>
+        <div>
+          <span class="clients-desk-stat-k">Zaposleni</span>
+          <strong class="clients-desk-stat-v">{{ stats.users_staff }}</strong>
+        </div>
+      </article>
+    </div>
+
+    <div class="clients-desk-grid">
+      <section class="clients-desk-card clients-desk-list" aria-labelledby="clients-list-title">
+        <div class="clients-desk-list-toolbar">
+          <h2 id="clients-list-title" class="sr-only">Pregled klijenata</h2>
+          <nav class="clients-desk-tabs" aria-label="Status klijenata">
+            <a class="{% if clients_tab == 'active' %}is-on{% endif %}" href="?tab=active{% if clients_search %}&amp;q={{ clients_search|urlencode }}{% endif %}">Aktivni</a>
+            <a class="{% if clients_tab == 'archived' %}is-on{% endif %}" href="?tab=archived{% if clients_search %}&amp;q={{ clients_search|urlencode }}{% endif %}">Arhivirani</a>
+          </nav>
+          <form class="clients-desk-search" method="get" role="search">
+            <input type="hidden" name="tab" value="{{ clients_tab }}">
+            <label class="sr-only" for="clients-search">Pretraga klijenata</label>
+            <input
+              id="clients-search"
+              class="input"
+              type="search"
+              name="q"
+              value="{{ clients_search }}"
+              placeholder="Pretraži klijente…"
+              autocomplete="off"
+            >
+          </form>
+        </div>
+
+        <div class="clients-desk-rows">
+          {% for company in companies %}
+            <a class="clients-desk-row" href="{% url 'platform_client_detail' company.pk %}">
+              <span class="clients-desk-row-icon" aria-hidden="true">
+                {% include 'partials/icon.html' with name='building' css='ui-icon' %}
+              </span>
+              <span class="clients-desk-row-main">
+                <strong>{{ company.name }}</strong>
+                <span class="muted-inline">
+                  {% if clients_tab == 'archived' %}
+                    {{ company.locations_total }} lokacija
+                  {% else %}
+                    {{ company.locations_active_count }} lokacija
+                    {% if company.locations_archived_count %} · {{ company.locations_archived_count }} arh.{% endif %}
+                  {% endif %}
+                  · {{ company.owners_count }} vlasnika
+                </span>
+              </span>
+              {% if company.is_archived %}
+                <span class="clients-desk-status is-archived">Arhivirano</span>
+              {% else %}
+                <span class="clients-desk-status is-active">Aktivno</span>
+              {% endif %}
+              <span class="clients-desk-chevron" aria-hidden="true">
+                {% include 'partials/icon.html' with name='chevron-right' css='ui-icon' %}
+              </span>
+            </a>
+          {% empty %}
+            <div class="clients-desk-empty">
+              {% if clients_tab == 'archived' %}
+                {% include 'partials/_empty_state.html' with icon='archive' title='Nema arhiviranih klijenata' description='Arhivirane firme ostaju ovde radi pregleda istorije.' %}
+              {% else %}
+                {% include 'partials/_empty_state.html' with icon='building' title='Nema aktivnih klijenata' description='Kreiraj novog klijenta da dodaš firmu, lokaciju i vlasnika.' cta_modal='create-client' cta_label='Novi klijent' %}
+              {% endif %}
+            </div>
+          {% endfor %}
+        </div>
+
+        <footer class="clients-desk-list-foot">
+          Prikazano {{ companies_count }} {% if companies_count == 1 %}klijent{% else %}klijenata{% endif %}
+        </footer>
+      </section>
+
+      <aside class="clients-desk-aside">
+        <section class="clients-desk-card">
+          <h2>Brzi pregled</h2>
+          <dl class="clients-desk-quick">
+            <div>
+              <dt>Firme</dt>
+              <dd>{{ quick_totals.companies }}</dd>
+            </div>
+            <div>
+              <dt>Lokacije</dt>
+              <dd>{{ quick_totals.locations }}</dd>
+            </div>
+            <div>
+              <dt>Korisnici</dt>
+              <dd>{{ quick_totals.users }}</dd>
+            </div>
+          </dl>
+        </section>
+
+        {% if recent_activities %}
+          <section class="clients-desk-card">
+            <h2>Poslednje aktivnosti</h2>
+            <ul class="clients-desk-activity">
+              {% for item in recent_activities %}
+                <li>
+                  <strong>{{ item.title }}</strong>
+                  <span class="muted-inline">{{ item.detail }}</span>
+                  <time datetime="{{ item.at|date:'c' }}">{{ item.at|date:"d.m.Y. H:i" }}</time>
+                </li>
+              {% endfor %}
+            </ul>
+          </section>
+        {% endif %}
+      </aside>
+    </div>
+  </div>
+
+  <dialog class="modal" id="create-client" aria-labelledby="create-client-title"{% if create_form.errors %} data-open{% endif %}>
+    <div class="modal-card">
+      <header class="modal-head">
+        <h2 id="create-client-title">Novi klijent</h2>
+        <p class="lede">Firma, prva lokacija i nalog vlasnika u jednom koraku.</p>
+      </header>
+      <form method="post" class="modal-form" novalidate>
+        {% csrf_token %}
+        <input type="hidden" name="action" value="create_client">
+        <div class="modal-body stack-form">
+          {% if create_form.non_field_errors %}
+            <div class="warn-note">{{ create_form.non_field_errors }}</div>
+          {% endif %}
+          {% for field in create_form %}
+            {% if field.name == 'owner_password1' or field.name == 'owner_password2' %}
+              <div class="form-row form-row-half">
+                <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                <div class="password-input">
+                  {{ field }}
+                  {% include 'partials/password_toggle.html' %}
+                </div>
+                {{ field.errors }}
+              </div>
+            {% elif field.name == 'owner_first_name' or field.name == 'owner_last_name' %}
+              <div class="form-row form-row-half">
+                <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                {{ field }}
+                {{ field.errors }}
+              </div>
+            {% else %}
+              <div class="form-row">
+                <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                {{ field }}
+                {{ field.errors }}
+              </div>
+            {% endif %}
+          {% endfor %}
+        </div>
+        <div class="modal-actions">
+          <button class="button" type="submit">Kreiraj</button>
+          <button class="button button-ghost" type="button" data-close-modal>Otkaži</button>
+        </div>
+      </form>
+    </div>
+  </dialog>
 </section>
 {% endblock %}

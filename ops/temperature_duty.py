@@ -8,11 +8,17 @@ B6: nula pozicija, izuzeće, senzor sa zakašnjenjem u istom danu.
 
 from __future__ import annotations
 
+from contextvars import ContextVar
 from datetime import datetime, time, timedelta
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError, connection, transaction
 from django.utils import timezone
+
+# Dedup ensure_temperature_duty_obligations po (org, work_date) u jednom requestu.
+_duty_ensure_keys: ContextVar[set | None] = ContextVar(
+    'haccp_duty_ensure_keys', default=None,
+)
 
 from accounts.permissions import can_configure
 from ops.models import (
@@ -128,6 +134,18 @@ def _create_obligation(organization, work_date, spot, *, occurrence, when):
         raise
 
 
+def begin_duty_ensure_scope():
+    return _duty_ensure_keys.set(set())
+
+
+def end_duty_ensure_scope(token):
+    _duty_ensure_keys.reset(token)
+
+
+def duty_ensure_scope_active() -> bool:
+    return _duty_ensure_keys.get() is not None
+
+
 @transaction.atomic
 def ensure_temperature_duty_obligations(
     organization,
@@ -146,6 +164,29 @@ def ensure_temperature_duty_obligations(
     if work_date is None:
         work_date = today
 
+    cache = _duty_ensure_keys.get()
+    cache_key = (organization.pk, work_date.isoformat())
+    if cache is not None and cache_key in cache:
+        return list_temperature_duty_obligations(organization, work_date)
+
+    rows = _ensure_temperature_duty_obligations_body(
+        organization,
+        work_date,
+        today=today,
+        now=now,
+    )
+    if cache is not None:
+        cache.add(cache_key)
+    return rows
+
+
+def _ensure_temperature_duty_obligations_body(
+    organization,
+    work_date,
+    *,
+    today,
+    now,
+):
     # Arhiviran objekat: samo postojeći snimak, bez novih obaveza.
     if getattr(organization, 'is_archived', False):
         return list_temperature_duty_obligations(organization, work_date)

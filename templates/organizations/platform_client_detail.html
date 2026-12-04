@@ -3,74 +3,154 @@
 {% block title %}{{ company.name }} · HACCP{% endblock %}
 
 {% block content %}
-<section class="section">
-  <div class="wrap narrow-read">
-    <div class="page-header client-head">
-      <div>
-        <h1>{{ company.name }}</h1>
-        <p class="lede">
-          {% if company.is_archived %}
-            Arhivirana firma — pregled istorije.
-          {% else %}
-            Hub firme: korisnici, objekti i podrška na lokaciji.
-          {% endif %}
-        </p>
-        {% if company.is_archived %}
-          <span class="pill pill-muted">Arhivirano</span>
-        {% else %}
-          <span class="pill">Aktivno</span>
-        {% endif %}
+<section class="section client-detail">
+  <div class="client-detail-wrap platform-panel">
+    <header class="client-detail-hero">
+      <div class="client-detail-hero-main">
+        <span class="client-detail-hero-icon" aria-hidden="true">
+          {% include 'partials/icon.html' with name='building-2' css='ui-icon' %}
+        </span>
+        <div class="client-detail-hero-copy">
+          <div class="client-detail-hero-title-row">
+            <h1>{{ company.name }}</h1>
+            {% if company.is_archived %}
+              <span class="client-detail-status is-archived">Arhivirano</span>
+            {% else %}
+              <span class="client-detail-status is-active">Aktivno</span>
+            {% endif %}
+          </div>
+          <p class="lede">
+            {% if company.is_archived %}
+              Arhivirana firma — pregled istorije.
+            {% else %}
+              Hub firme: korisnici, objekti i podrška na lokaciji.
+            {% endif %}
+          </p>
+        </div>
       </div>
-      <div class="client-actions">
+      <div class="client-detail-hero-actions">
         <button class="button button-ghost" type="button" data-open-modal="edit-company">
           {% include 'partials/icon.html' with name='pencil' css='btn-icon' %}
           Izmeni
         </button>
       </div>
-    </div>
+    </header>
     {% include 'organizations/_object_modal.html' with form=edit_form modal_id='edit-company' title='Firma' action='edit_client' submit_label='Sačuvaj' %}
 
-    <div class="block-head">
-      <h2>
-        Korisnici
-        <span class="loc-detail-count">{{ member_count }}</span>
-      </h2>
-      {% if can_manage_users %}
-        <button class="button" type="button" data-open-modal="add-member">
-          {% include 'partials/icon.html' with name='plus' css='btn-icon' %}
-          Dodaj korisnika
-        </button>
-      {% endif %}
-    </div>
+    <section class="client-detail-card" aria-labelledby="client-locations-title">
+      <div class="client-detail-card-head">
+        <div class="client-detail-card-heading">
+          <h2 id="client-locations-title">
+            <span class="client-detail-card-icon" aria-hidden="true">
+              {% include 'partials/icon.html' with name='pin' css='ui-icon' %}
+            </span>
+            Objekti
+            <span class="client-detail-count">{{ locations|length }}</span>
+          </h2>
+        </div>
+        {% if location_form %}
+          <button class="button" type="button" data-open-modal="add-location">
+            {% include 'partials/icon.html' with name='plus' css='btn-icon' %}
+            Dodaj lokaciju
+          </button>
+        {% endif %}
+      </div>
 
-    {% if owners or managers or staff_members %}
-      {% if owners %}
-        <p class="loc-detail-kicker">Vlasnici</p>
-        <div class="loc-detail-list users-member-list">
-          {% for row in owners %}
-            {% include 'organizations/_platform_member_row.html' with row=row company=company can_manage_users=can_manage_users %}
-          {% endfor %}
-        </div>
-      {% endif %}
-      {% if managers %}
-        <p class="loc-detail-kicker">Menadžeri</p>
-        <div class="loc-detail-list users-member-list">
-          {% for row in managers %}
-            {% include 'organizations/_platform_member_row.html' with row=row company=company can_manage_users=can_manage_users %}
-          {% endfor %}
-        </div>
-      {% endif %}
-      {% if staff_members %}
-        <p class="loc-detail-kicker">Zaposleni</p>
-        <div class="loc-detail-list users-member-list">
-          {% for row in staff_members %}
-            {% include 'organizations/_platform_member_row.html' with row=row company=company can_manage_users=can_manage_users %}
-          {% endfor %}
-        </div>
-      {% endif %}
-    {% else %}
-      {% include 'partials/_empty_state.html' with icon='users' title='Nema korisnika' description='Dodaj vlasnika, menadžera ili zaposlenog za ovu firmu.' %}
+      <div class="client-detail-locations">
+        {% for loc in locations %}
+          <article class="client-detail-location">
+            <a class="client-detail-location-main" href="{% url 'platform_location_detail' company.pk loc.pk %}">
+              <span class="client-detail-location-icon" aria-hidden="true">
+                {% include 'partials/icon.html' with name='pin' css='ui-icon' %}
+              </span>
+              <span class="client-detail-location-copy">
+                <strong>
+                  {{ loc.name }}
+                  {% if loc.is_archived %}<span class="client-detail-status is-archived">Arhivirano</span>{% endif %}
+                </strong>
+                <span class="muted-inline">
+                  {% if loc.address %}{{ loc.address }} · {% endif %}{{ loc.industry.name }}
+                </span>
+              </span>
+              <span class="client-detail-chevron" aria-hidden="true">
+                {% include 'partials/icon.html' with name='chevron-right' css='ui-icon' %}
+              </span>
+            </a>
+            {% if not loc.is_archived and not company.is_archived %}
+              <form method="post" class="client-detail-enter-form">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="enter_location">
+                <input type="hidden" name="location_id" value="{{ loc.pk }}">
+                <button class="button button-ghost" type="submit">Uđi u rad</button>
+              </form>
+            {% endif %}
+          </article>
+        {% empty %}
+          {% include 'partials/_empty_state.html' with icon='pin' title='Nema lokacija' description='Dodaj prvu lokaciju za ovu firmu.' %}
+        {% endfor %}
+      </div>
+    </section>
+    {% if location_form %}
+      {% include 'organizations/_object_modal.html' with form=location_form modal_id='add-location' title='Nova lokacija' action='add_location' submit_label='Dodaj' note='Naziv, adresa i delatnost. Vlasnik firme već važi za novu lokaciju.' %}
     {% endif %}
+
+    <section class="client-detail-card" aria-labelledby="client-users-title">
+      <div class="client-detail-card-head">
+        <div class="client-detail-card-heading">
+          <h2 id="client-users-title">
+            <span class="client-detail-card-icon" aria-hidden="true">
+              {% include 'partials/icon.html' with name='users' css='ui-icon' %}
+            </span>
+            Korisnici
+            <span class="client-detail-count">{{ member_count }}</span>
+          </h2>
+          <p class="muted-inline">Korisnici sa pristupom ovoj firmi.</p>
+        </div>
+        {% if can_manage_users %}
+          <button class="button" type="button" data-open-modal="add-member">
+            {% include 'partials/icon.html' with name='plus' css='btn-icon' %}
+            Dodaj korisnika
+          </button>
+        {% endif %}
+      </div>
+
+      {% if owners or managers or staff_members %}
+        <div class="client-detail-groups">
+          {% if owners %}
+            <div class="client-detail-group">
+              <p class="client-detail-kicker">Vlasnici</p>
+              <div class="client-detail-member-list">
+                {% for row in owners %}
+                  {% include 'organizations/_platform_member_row.html' with row=row company=company can_manage_users=can_manage_users %}
+                {% endfor %}
+              </div>
+            </div>
+          {% endif %}
+          {% if managers %}
+            <div class="client-detail-group">
+              <p class="client-detail-kicker">Menadžeri</p>
+              <div class="client-detail-member-list">
+                {% for row in managers %}
+                  {% include 'organizations/_platform_member_row.html' with row=row company=company can_manage_users=can_manage_users %}
+                {% endfor %}
+              </div>
+            </div>
+          {% endif %}
+          {% if staff_members %}
+            <div class="client-detail-group">
+              <p class="client-detail-kicker">Zaposleni</p>
+              <div class="client-detail-member-list">
+                {% for row in staff_members %}
+                  {% include 'organizations/_platform_member_row.html' with row=row company=company can_manage_users=can_manage_users %}
+                {% endfor %}
+              </div>
+            </div>
+          {% endif %}
+        </div>
+      {% else %}
+        {% include 'partials/_empty_state.html' with icon='users' title='Nema korisnika' description='Dodaj vlasnika, menadžera ili zaposlenog za ovu firmu.' %}
+      {% endif %}
+    </section>
 
     {% if can_manage_users and add_form %}
       <dialog class="modal" id="add-member" aria-labelledby="add-member-title"{% if add_form.errors %} data-open{% endif %}>
@@ -94,64 +174,29 @@
       </dialog>
     {% endif %}
 
-    <div class="block-head">
-      <h2>Objekti</h2>
-      {% if location_form %}
-        <button class="button" type="button" data-open-modal="add-location">
-          {% include 'partials/icon.html' with name='plus' css='btn-icon' %}
-          Dodaj lokaciju
-        </button>
-      {% endif %}
-    </div>
-    <div class="settings-list">
-      {% for loc in locations %}
-        <div class="platform-location-row">
-          <a href="{% url 'platform_location_detail' company.pk loc.pk %}">
-            <span class="row-main">
-              {% include 'partials/icon.html' with name='pin' %}
-              <strong>{{ loc.name }}</strong>
-              {% if loc.is_archived %}<span class="pill pill-muted">Arhivirano</span>{% endif %}
-            </span>
-            <span>
-              {% if loc.address %}{{ loc.address }} · {% endif %}{{ loc.industry.name }}
-            </span>
-          </a>
-          {% if not loc.is_archived and not company.is_archived %}
-            <form method="post" class="platform-enter-form">
-              {% csrf_token %}
-              <input type="hidden" name="action" value="enter_location">
-              <input type="hidden" name="location_id" value="{{ loc.pk }}">
-              <button class="button button-ghost" type="submit">Uđi u rad</button>
-            </form>
+    {% if can_archive_company or can_reactivate_company %}
+      <section class="client-detail-card client-detail-admin" aria-labelledby="client-admin-title">
+        <div class="client-detail-card-head">
+          <div class="client-detail-card-heading">
+            <h2 id="client-admin-title">Administrativne akcije</h2>
+          </div>
+        </div>
+        <div class="client-detail-admin-actions">
+          {% if can_archive_company %}
+            <button class="button client-detail-archive-btn" type="button" data-open-modal="archive-client">
+              {% include 'partials/icon.html' with name='archive' css='btn-icon' %}
+              Arhiviraj firmu
+            </button>
+          {% endif %}
+          {% if can_reactivate_company %}
+            <button class="button" type="button" data-open-modal="reactivate-client">
+              {% include 'partials/icon.html' with name='reload' css='btn-icon' %}
+              Ponovo aktiviraj
+            </button>
           {% endif %}
         </div>
-      {% empty %}
-        <div class="settings-company">
-          <span>Nema lokacija</span>
-        </div>
-      {% endfor %}
-    </div>
-    {% if location_form %}
-      {% include 'organizations/_object_modal.html' with form=location_form modal_id='add-location' title='Nova lokacija' action='add_location' submit_label='Dodaj' note='Naziv, adresa i delatnost. Vlasnik firme već važi za novu lokaciju.' %}
+      </section>
     {% endif %}
-
-    <div class="block-head">
-      <h2>Akcije</h2>
-    </div>
-    <div class="client-actions" style="justify-content: flex-start; margin-top: 0.5rem;">
-      {% if can_archive_company %}
-        <button class="button button-danger" type="button" data-open-modal="archive-client">
-          {% include 'partials/icon.html' with name='archive' css='btn-icon' %}
-          Arhiviraj firmu
-        </button>
-      {% endif %}
-      {% if can_reactivate_company %}
-        <button class="button" type="button" data-open-modal="reactivate-client">
-          {% include 'partials/icon.html' with name='reload' css='btn-icon' %}
-          Ponovo aktiviraj
-        </button>
-      {% endif %}
-    </div>
 
     {% if can_archive_company %}
       <dialog class="modal" id="archive-client" aria-labelledby="archive-client-title">

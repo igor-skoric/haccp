@@ -25,8 +25,20 @@ from ops.hygiene_periodic import (
 from ops.models import GoodsReceipt, HygieneCheck, TaskDefinition, TaskOccurrence
 from ops.nav import with_from
 from ops.receiving import RECEIVING_KEY, active_receiving_task
-from ops.scheduling import BELGRADE, ensure_occurrences, is_late
+from ops.scheduling import (
+    BELGRADE,
+    begin_display_ensure_scope,
+    display_ensure_scope_active,
+    end_display_ensure_scope,
+    ensure_occurrences_for_display,
+    is_late,
+)
 from ops.task_appear import occurrence_has_appeared
+from ops.temperature_duty import (
+    begin_duty_ensure_scope,
+    duty_ensure_scope_active,
+    end_duty_ensure_scope,
+)
 
 
 BACKLOG_PREVIEW = 3
@@ -63,7 +75,16 @@ def _include_missed_row(row) -> bool:
     return bool(row.get('periodic_active_for_period'))
 
 
-def load_task_board(organization, today=None, *, from_key='today', include_completed=False):
+def load_task_board(
+    organization,
+    today=None,
+    *,
+    from_key='today',
+    include_completed=False,
+    include_missed=True,
+    run_ensure=True,
+    run_align=True,
+):
     if today is None:
         today = timezone.localtime(timezone.now(), BELGRADE).date()
     empty = {
@@ -96,11 +117,48 @@ def load_task_board(organization, today=None, *, from_key='today', include_compl
     if organization is None:
         return empty
 
+    own_ensure_scope = not display_ensure_scope_active()
+    own_duty_scope = not duty_ensure_scope_active()
+    ensure_token = begin_display_ensure_scope() if own_ensure_scope else None
+    duty_token = begin_duty_ensure_scope() if own_duty_scope else None
+    try:
+        return _load_task_board_inner(
+            organization,
+            today,
+            from_key=from_key,
+            include_completed=include_completed,
+            include_missed=include_missed,
+            run_ensure=run_ensure,
+            run_align=run_align,
+            empty=empty,
+        )
+    finally:
+        if own_duty_scope:
+            end_duty_ensure_scope(duty_token)
+        if own_ensure_scope:
+            end_display_ensure_scope(ensure_token)
+
+
+def _load_task_board_inner(
+    organization,
+    today,
+    *,
+    from_key,
+    include_completed,
+    include_missed,
+    run_ensure,
+    run_align,
+    empty,
+):
     if not getattr(organization, 'is_archived', False):
-        ensure_occurrences(organization, today=today)
-        align_completed_hygiene(organization)
-        align_temperature_duty(organization, today=today)
-    status_filter = [TaskOccurrence.Status.OPEN, TaskOccurrence.Status.MISSED]
+        if run_ensure:
+            ensure_occurrences_for_display(organization, today=today)
+        if run_align:
+            align_completed_hygiene(organization)
+            align_temperature_duty(organization, today=today)
+    status_filter = [TaskOccurrence.Status.OPEN]
+    if include_missed:
+        status_filter.append(TaskOccurrence.Status.MISSED)
     if include_completed:
         status_filter.append(TaskOccurrence.Status.DONE)
     # B6: današnji t1 CANCELLED N/A (nula pozicija / sve izuzeto) ostaje vidljiv.
@@ -118,9 +176,14 @@ def load_task_board(organization, today=None, *, from_key='today', include_compl
         .filter(board_q)
         .order_by('organization_task__definition__sort_order', 'period_start', 'pk')
     )
+    check_dates = {item.period_start for item in occurrences}
+    check_dates.add(today)
     checks_by_date = {
         check.work_date: check
-        for check in HygieneCheck.objects.filter(organization=organization).prefetch_related('lines')
+        for check in HygieneCheck.objects.filter(
+            organization=organization,
+            work_date__in=check_dates,
+        ).prefetch_related('lines')
     }
     open_hygiene_today = (
         HygieneCheck.objects
@@ -254,22 +317,36 @@ def _history_base_qs(organization):
     return _occurrence_board_qs(organization)
 
 
+def _missed_count_qs(organization):
+    """Lakši QS za MISSED brojač/PK (activations prefetch, bez hygiene lines)."""
+    return (
+        TaskOccurrence.objects
+        .filter(organization=organization, status=TaskOccurrence.Status.MISSED)
+        .exclude(cadence=TaskDefinition.Cadence.EVENT)
+        .select_related(
+            'organization_task__definition',
+            'organization_task__organization',
+        )
+        .prefetch_related('organization_task__activations')
+        .order_by('period_start', 'pk')
+    )
+
+
 def count_done_occurrences(organization):
     if organization is None:
         return 0
-    return _history_base_qs(organization).filter(status=TaskOccurrence.Status.DONE).count()
+    return (
+        TaskOccurrence.objects
+        .filter(organization=organization, status=TaskOccurrence.Status.DONE)
+        .count()
+    )
 
 
 def count_missed_occurrences(organization):
     if organization is None:
         return 0
-    qs = (
-        _history_base_qs(organization)
-        .filter(status=TaskOccurrence.Status.MISSED)
-        .exclude(cadence=TaskDefinition.Cadence.EVENT)
-    )
     total = 0
-    for item in qs:
+    for item in _missed_count_qs(organization):
         definition = item.organization_task.definition
         if is_hygiene_periodic_definition(definition):
             if not organization_task_covers_period(
@@ -281,13 +358,8 @@ def count_missed_occurrences(organization):
 
 
 def _missed_occurrence_pks(organization):
-    qs = (
-        _history_base_qs(organization)
-        .filter(status=TaskOccurrence.Status.MISSED)
-        .exclude(cadence=TaskDefinition.Cadence.EVENT)
-    )
     pks = []
-    for item in qs:
+    for item in _missed_count_qs(organization):
         definition = item.organization_task.definition
         if is_hygiene_periodic_definition(definition):
             if not organization_task_covers_period(
@@ -331,7 +403,21 @@ def load_tasks_screen(organization, *, tab='active', page=1, today=None):
     završeni = sve DONE pojave; propušteni = MISSED (bez event), uz filter da
     NP/MP ulaze samo ako je obaveza pokrivala ceo period pojave.
     Novi prijem i otvoreni prijemi nisu u brojačima periodičnih obaveza.
+
+    Tab-scoped: ne formira kompletnu MISSED istoriju za active/done tabove.
     """
+    ensure_token = begin_display_ensure_scope()
+    duty_token = begin_duty_ensure_scope()
+    try:
+        return _load_tasks_screen_inner(
+            organization, tab=tab, page=page, today=today,
+        )
+    finally:
+        end_duty_ensure_scope(duty_token)
+        end_display_ensure_scope(ensure_token)
+
+
+def _load_tasks_screen_inner(organization, *, tab='active', page=1, today=None):
     if today is None:
         today = timezone.localtime(timezone.now(), BELGRADE).date()
     tab = (tab or 'active').strip().lower()
@@ -348,23 +434,42 @@ def load_tasks_screen(organization, *, tab='active', page=1, today=None):
         'missed': 'tasks_missed',
     }[tab]
 
-    board = load_task_board(
-        organization,
-        today=today,
-        from_key=from_key,
-        include_completed=False,
-    )
-    active_count = len(board['for_today']) + (1 if board['hygiene_continue'] else 0)
+    # Jedan stale-aware ensure za ceo screen (request-scope dedup).
+    if organization is not None and not getattr(organization, 'is_archived', False):
+        ensure_occurrences_for_display(organization, today=today)
+
     done_count = count_done_occurrences(organization)
     missed_count = count_missed_occurrences(organization)
 
     task_rows = []
     page_obj = None
     if tab == 'active':
+        # Active board bez cele MISSED istorije.
+        board = load_task_board(
+            organization,
+            today=today,
+            from_key=from_key,
+            include_completed=False,
+            include_missed=False,
+            run_ensure=False,
+            run_align=True,
+        )
+        active_count = len(board['for_today']) + (1 if board['hygiene_continue'] else 0)
         task_rows = list(board['for_today'])
         if board['hygiene_continue']:
             task_rows.append(board['hygiene_continue'])
     elif tab == 'done':
+        # Brojač aktivnih i receiving bez align + bez MISSED istorije.
+        board = load_task_board(
+            organization,
+            today=today,
+            from_key=from_key,
+            include_completed=False,
+            include_missed=False,
+            run_ensure=False,
+            run_align=False,
+        )
+        active_count = len(board['for_today']) + (1 if board['hygiene_continue'] else 0)
         qs = (
             _history_base_qs(organization)
             .filter(status=TaskOccurrence.Status.DONE)
@@ -380,6 +485,17 @@ def load_tasks_screen(organization, *, tab='active', page=1, today=None):
             ),
         )
     else:
+        # Brojač aktivnih i receiving bez align + bez MISSED istorije u board-u.
+        board = load_task_board(
+            organization,
+            today=today,
+            from_key=from_key,
+            include_completed=False,
+            include_missed=False,
+            run_ensure=False,
+            run_align=False,
+        )
+        active_count = len(board['for_today']) + (1 if board['hygiene_continue'] else 0)
         missed_pks = _missed_occurrence_pks(organization)
         qs = (
             _history_base_qs(organization)
@@ -391,6 +507,19 @@ def load_tasks_screen(organization, *, tab='active', page=1, today=None):
 
     from ops.missed_tasks import count_missed_unexplained
 
+    # Duty kartica ide odvojeno od liste aktivnih zadataka (ne deli isti okvir).
+    duty_rows = []
+    regular_task_rows = list(task_rows)
+    if tab == 'active':
+        duty_rows = [
+            row for row in task_rows
+            if row.get('is_temperature_duty') and row.get('temperature_duty')
+        ]
+        regular_task_rows = [
+            row for row in task_rows
+            if not (row.get('is_temperature_duty') and row.get('temperature_duty'))
+        ]
+
     return {
         'tasks_tab': tab,
         'from_key': from_key,
@@ -399,6 +528,8 @@ def load_tasks_screen(organization, *, tab='active', page=1, today=None):
         'receiving': board['receiving'],
         'receiving_available': board['receiving_available'],
         'task_rows': task_rows,
+        'duty_rows': duty_rows,
+        'regular_task_rows': regular_task_rows,
         'page_obj': page_obj,
         'counts': {
             'active': active_count,
@@ -1023,7 +1154,16 @@ def _temperature_duty_ui(occurrence, today, *, from_key, current):
         temperature_duty_progress,
     )
 
-    progress = temperature_duty_progress(occurrence.organization, today)
+    # Istorijski DONE/MISSED/CANCELLED: čitaj snimak dana pojave, bez ensure.
+    # OPEN (tekući): ensure jednom po (org, dan) u request scope-u.
+    ensure_live = occurrence.status == TaskOccurrence.Status.OPEN
+    duty_day = occurrence.period_start
+    progress = temperature_duty_progress(
+        occurrence.organization,
+        duty_day,
+        ensure=ensure_live,
+        accept=ensure_live,
+    )
     measured = progress['measured']
     exempted = progress.get('exempted') or 0
     remaining = progress.get('remaining')

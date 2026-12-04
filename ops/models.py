@@ -442,11 +442,13 @@ class OrganizationTask(models.Model):
 
     def save(self, *args, **kwargs):
         raw = kwargs.get('raw')
-        previous_enabled = None
+        previous = None
+        creating = self.pk is None
         if self.pk and not raw:
-            previous_enabled = (
-                OrganizationTask.objects.filter(pk=self.pk)
-                .values_list('enabled', flat=True)
+            previous = (
+                OrganizationTask.objects
+                .filter(pk=self.pk)
+                .values('enabled', 'active_from', 'weekday', 'monthday', 'due_time', 'appear_time')
                 .first()
             )
         if self.active_from is None:
@@ -456,7 +458,15 @@ class OrganizationTask(models.Model):
         super().save(*args, **kwargs)
         if raw:
             return
+        previous_enabled = None if previous is None else previous.get('enabled')
         _sync_task_activation(self, previous_enabled)
+        schedule_changed = creating or previous is None or any(
+            previous.get(field) != getattr(self, field)
+            for field in ('enabled', 'active_from', 'weekday', 'monthday', 'due_time', 'appear_time')
+        )
+        if schedule_changed:
+            from ops.scheduling import invalidate_task_sync_watermark
+            invalidate_task_sync_watermark(self.organization)
 
 
 class OrganizationTaskActivation(models.Model):

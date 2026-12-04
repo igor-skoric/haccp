@@ -1,16 +1,13 @@
-<article class="loc-detail-card loc-detail-card-member">
-  <div class="users-card-main">
+<article class="client-detail-member">
+  <div class="client-detail-member-main">
     <span class="account-avatar account-avatar-sm" aria-hidden="true">{{ row.initials }}</span>
-    <div class="loc-detail-card-main">
-      <strong class="loc-detail-card-title">{{ row.display_name }}</strong>
-      <span class="loc-detail-card-meta">
-        {{ row.role_label }} · {{ row.scope_label }}
-        {% if row.user.username %} · {{ row.user.username }}{% endif %}
-      </span>
+    <div class="client-detail-member-copy">
+      <strong>{{ row.display_name }}</strong>
+      <span class="muted-inline">{{ row.role_label }} · {{ row.scope_label }}</span>
     </div>
   </div>
   {% if can_manage_users and row.edit_form %}
-    <div class="loc-detail-card-actions">
+    <div class="client-detail-member-actions">
       <button
         class="general-icon-btn"
         type="button"

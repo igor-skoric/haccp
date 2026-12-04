@@ -5,7 +5,7 @@ from django.utils import timezone
 from accounts.impersonation import VIEW_AS_SESSION_KEY
 from accounts.models import User
 from ops.models import TemperatureReading
-from ops.temperatures import ensure_cold_spots
+from ops.temperatures import seed_default_cold_spots
 from organizations.access import WORK_MODE_SESSION_KEY
 from organizations.models import Industry, Organization, OrganizationSettings, PlatformSupportEvent
 
@@ -50,7 +50,7 @@ class PlatformViewAsTests(TestCase):
             password='test-pass',
             role=User.Role.PLATFORM_ADMIN,
         )
-        ensure_cold_spots(cls.org_a)
+        seed_default_cold_spots(cls.org_a)
 
     def test_admin_sees_clients_list_members_forbidden(self):
         self.client.force_login(self.admin)
@@ -81,7 +81,7 @@ class PlatformViewAsTests(TestCase):
         self.assertContains(response, self.owner_a.username)
         self.assertContains(response, self.staff_a.username)
         self.assertNotContains(response, self.owner_b.username)
-        self.assertContains(response, 'View as user')
+        self.assertContains(response, 'Pregled kao korisnik')
 
     def test_view_as_staff_matches_staff_permissions(self):
         self.client.force_login(self.admin)
@@ -115,7 +115,7 @@ class PlatformViewAsTests(TestCase):
     def test_view_as_blocks_evidence_and_profile_posts(self):
         self.client.force_login(self.admin)
         self.client.post(reverse('view_as_start', args=[self.staff_a.pk]))
-        spot = ensure_cold_spots(self.org_a)[0]
+        spot = seed_default_cold_spots(self.org_a)[0]
         before = TemperatureReading.objects.filter(organization=self.org_a).count()
         blocked = self.client.post(reverse('temperature_spot_history', args=[spot.pk]), {
             'value_c': '4.1',
