@@ -120,9 +120,9 @@ class Docs2PreviewMergeTests(TestCase):
         self.assertEqual(values['location_name'].text, 'Lokacija Merge')
         self.assertEqual(values['location_address'].text, 'Bulevar 9')
         self.assertEqual(values['custom_greeting'].text, 'Firma Merge')
-        # Polja koja još ne postoje na modelu — prazna, ne ruše resolve.
+        # PIB/MB bez unosa — prazan string sa path-a; ne ruši resolve.
         self.assertEqual(values['pib'].text, '')
-        self.assertEqual(values['pib'].source, 'empty')
+        self.assertIn(values['pib'].source, {'empty', 'path'})
 
         DocumentVariableOverride.objects.create(
             variable=DocumentVariable.objects.get(key='pib'),

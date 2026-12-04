@@ -44,7 +44,7 @@ BUILTIN_VARIABLES = (
     {
         'key': 'company_address',
         'label': 'Adresa firme',
-        'description': 'Sediste / adresa firme (kada bude dostupna na modelu).',
+        'description': 'Sedište / adresa firme (Company.address).',
         'value_kind': DocumentVariable.ValueKind.TEXT,
         'binding': {
             'path': 'company.address',

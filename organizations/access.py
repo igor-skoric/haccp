@@ -131,6 +131,32 @@ def can_add_location(user, company):
     )
 
 
+def can_edit_company_details(user, company):
+    """
+    PIB / MB / sedište firme: platform admin ili vlasnik firme.
+    Menadžer i ostale role — ne (postojeća pravila za lokacije ostaju odvojena).
+    """
+    if company is None or not getattr(user, 'is_authenticated', False):
+        return False
+    if user.organization_id is None and (
+        user.is_superuser or user.role == User.Role.PLATFORM_ADMIN
+    ):
+        return True
+    if Membership.objects.filter(
+        user=user,
+        company=company,
+        location__isnull=True,
+        role=Membership.Role.OWNER,
+    ).exists():
+        return True
+    return (
+        user.role == User.Role.OWNER
+        and user.organization_id
+        and user.organization.company_id == company.pk
+        and not has_membership(user)
+    )
+
+
 def user_belongs_to_location(user, organization):
     """Korisnik sme da bude odgovorno lice na lokaciji."""
     if user is None or organization is None:

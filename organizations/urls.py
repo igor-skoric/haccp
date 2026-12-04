@@ -55,6 +55,7 @@ urlpatterns = [
     ),
     path('podesavanja/', views.settings_page, name='settings'),
     path('podesavanja/nalog/', account_page, name='account'),
+    path('podesavanja/firma/', views.settings_company, name='settings_company'),
     path('lokacija/', views.switch_location, name='switch_location'),
     path('podesavanja/lokacije/', views.settings_locations, name='settings_locations'),
     path(

@@ -29,13 +29,24 @@
         </div>
       </div>
       <div class="client-detail-hero-actions">
-        <button class="button button-ghost" type="button" data-open-modal="edit-company">
-          {% include 'partials/icon.html' with name='pencil' css='btn-icon' %}
-          Izmeni
-        </button>
+        {% if can_edit_company and edit_form %}
+          <button class="button button-ghost" type="button" data-open-modal="edit-company">
+            {% include 'partials/icon.html' with name='pencil' css='btn-icon' %}
+            Izmeni
+          </button>
+        {% endif %}
       </div>
     </header>
-    {% include 'organizations/_object_modal.html' with form=edit_form modal_id='edit-company' title='Firma' action='edit_client' submit_label='Sačuvaj' %}
+    {% if can_edit_company and edit_form %}
+      {% include 'organizations/_object_modal.html' with form=edit_form modal_id='edit-company' title='Firma' action='edit_client' submit_label='Sačuvaj' note='Naziv, sedište, PIB i matični broj — koriste se u dokumentima.' %}
+    {% endif %}
+    {% if company.address or company.pib or company.mb %}
+      <p class="muted-inline client-detail-company-meta">
+        {% if company.address %}{{ company.address }}{% endif %}
+        {% if company.pib %}{% if company.address %} · {% endif %}PIB {{ company.pib }}{% endif %}
+        {% if company.mb %}{% if company.address or company.pib %} · {% endif %}MB {{ company.mb }}{% endif %}
+      </p>
+    {% endif %}
 
     <section class="client-detail-card" aria-labelledby="client-locations-title">
       <div class="client-detail-card-head">

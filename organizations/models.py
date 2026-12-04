@@ -28,6 +28,9 @@ class Company(models.Model):
 
     name = models.CharField('naziv', max_length=200)
     slug = models.SlugField(max_length=60, unique=True, blank=True)
+    address = models.CharField('adresa sedišta', max_length=300, blank=True, default='')
+    pib = models.CharField('PIB', max_length=20, blank=True, default='')
+    mb = models.CharField('matični broj', max_length=20, blank=True, default='')
     created_at = models.DateTimeField('kreirano', auto_now_add=True)
     # B8B: firma je „arhivirana“ kada su sve lokacije arhivirane (ili eksplicitno).
     archived_at = models.DateTimeField('arhivirano', null=True, blank=True)
@@ -85,6 +88,18 @@ class Organization(models.Model):
     )
     name = models.CharField('naziv', max_length=200)
     address = models.CharField('adresa', max_length=300, blank=True, default='')
+    responsible_person = models.CharField(
+        'odgovorno lice',
+        max_length=200,
+        blank=True,
+        default='',
+    )
+    haccp_team = models.TextField(
+        'HACCP tim',
+        blank=True,
+        default='',
+        help_text='Članovi tima (jedan po liniji ili slobodan tekst).',
+    )
     slug = models.SlugField(max_length=60, unique=True, blank=True)
     industry = models.ForeignKey(
         Industry,
