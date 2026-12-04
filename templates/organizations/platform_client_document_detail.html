@@ -1,0 +1,161 @@
+{% extends 'base.html' %}
+
+{% block title %}{{ doc.title }} · Dokumentacija · HACCP{% endblock %}
+
+{% block content %}
+<section class="section platform-docs">
+  <div class="platform-panel">
+    <header class="client-detail-hero">
+      <div class="client-detail-hero-main">
+        <span class="client-detail-hero-icon" aria-hidden="true">
+          {% include 'partials/icon.html' with name='file-text' css='ui-icon' %}
+        </span>
+        <div class="client-detail-hero-copy">
+          <div class="client-detail-hero-title-row">
+            <h1>{{ doc.title }}</h1>
+            {% if doc.is_active %}
+              <span class="client-detail-status is-active">Aktivan</span>
+            {% else %}
+              <span class="pill">Neaktivan</span>
+            {% endif %}
+          </div>
+          <p class="lede">
+            {{ doc.company.name }}
+            · nivo {{ doc.scope_label }}{% if doc.organization %} ({{ doc.organization.name }}){% endif %}
+            · {{ doc.get_status_display }}
+            {% if doc.source_document %}
+              · izvor {{ doc.source_document.code }}{% if doc.source_version %} v{{ doc.source_version.version_number }}{% endif %}
+            {% else %}
+              · samo za ovog klijenta
+            {% endif %}
+          </p>
+          <p class="muted-inline">Aktivacija = vidljiv klijentu na Opšti dokumenti. Ne pokreće zadatke ni kontrolne liste.</p>
+        </div>
+      </div>
+      <div class="client-detail-hero-actions">
+        {% if doc.is_active %}
+          <form method="post">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="deactivate">
+            <button class="button button-ghost" type="submit">Deaktiviraj</button>
+          </form>
+        {% else %}
+          <form method="post">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="activate">
+            <button class="button" type="submit">Aktiviraj</button>
+          </form>
+        {% endif %}
+        {% if doc.status != 'archived' %}
+          <form method="post">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="archive">
+            <button class="button button-ghost" type="submit">Arhiviraj</button>
+          </form>
+        {% endif %}
+      </div>
+    </header>
+
+    <nav class="filter-tabs tabs-cols-4 dms-tabs" aria-label="Dokumenti sekcije">
+      {% for tab in dms_tabs %}
+        <a class="filter-tab{% if tab.on %} is-on{% endif %}" href="{{ tab.url }}">{{ tab.label }}</a>
+      {% endfor %}
+    </nav>
+
+    <section class="client-detail-card" aria-labelledby="cli-meta-title">
+      <div class="client-detail-card-head">
+        <div class="client-detail-card-heading">
+          <h2 id="cli-meta-title">Metapodaci</h2>
+          <p class="muted-inline">Izmena naziva, šifre, kategorije i opsega. Ne dira centralni šablon.</p>
+        </div>
+      </div>
+      <form method="post" class="stack-form dms-meta-form">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="update_meta">
+        {% for field in meta_form %}
+          <label class="field">
+            <span>{{ field.label }}</span>
+            {{ field }}
+            {% if field.help_text %}<span class="muted-inline">{{ field.help_text }}</span>{% endif %}
+            {{ field.errors }}
+          </label>
+        {% endfor %}
+        <div class="modal-actions">
+          <button class="button" type="submit">Sačuvaj metapodatke</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="client-detail-card" aria-labelledby="cli-versions-title">
+      <div class="client-detail-card-head">
+        <div class="client-detail-card-heading">
+          <h2 id="cli-versions-title">Verzije fajla</h2>
+          <p class="muted-inline">Zamena fajla pravi novu verziju klijentskog dokumenta (nezavisno od biblioteke).</p>
+        </div>
+        <button class="button" type="button" data-open-modal="add-client-version">
+          {% include 'partials/icon.html' with name='plus' css='btn-icon' %}
+          Zameni fajl / nova verzija
+        </button>
+      </div>
+      <div class="settings-list">
+        {% for ver in versions %}
+          <div class="settings-company dms-version-row">
+            <span class="row-main">
+              <strong>v{{ ver.version_number }}</strong>
+              <span class="pill">{{ ver.get_status_display }}</span>
+              <span class="muted-inline">{{ ver.original_name }}</span>
+            </span>
+            <span class="dms-version-actions">
+              <a
+                class="button button-ghost"
+                href="{% url 'platform_client_doc_preview' doc.pk ver.pk %}"
+              >Original DOCX/PDF</a>
+              <a
+                class="button button-ghost"
+                href="{% url 'platform_client_doc_preview_filled' doc.pk ver.pk %}?as=download"
+              >Popunjeni DOCX</a>
+              {% if ver.status != 'current' and ver.status != 'archived' %}
+                <form method="post">
+                  {% csrf_token %}
+                  <input type="hidden" name="action" value="approve_version">
+                  <input type="hidden" name="version_id" value="{{ ver.pk }}">
+                  <button class="button button-ghost" type="submit">Označi važećom</button>
+                </form>
+              {% endif %}
+            </span>
+          </div>
+          {% if ver.change_note %}<p class="muted-inline dms-note">{{ ver.change_note }} · {{ ver.created_at|date:"d.m.Y. H:i" }}</p>{% endif %}
+        {% empty %}
+          {% include 'partials/_empty_state.html' with icon='file-text' title='Nema verzija' description='' %}
+        {% endfor %}
+      </div>
+    </section>
+  </div>
+
+  <dialog class="modal" id="add-client-version" aria-labelledby="add-client-version-title">
+    <div class="modal-card">
+      <header class="modal-head">
+        <h2 id="add-client-version-title">Zameni fajl / nova verzija</h2>
+        <p class="lede">Otpremi novi DOCX/PDF. Po defaultu postaje važeća verzija za ovog klijenta.</p>
+      </header>
+      <form method="post" enctype="multipart/form-data" class="modal-form">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="add_version">
+        <div class="modal-body stack-form">
+          {% for field in version_form %}
+            <label class="field">
+              <span>{{ field.label }}</span>
+              {{ field }}
+              {% if field.help_text %}<span class="muted-inline">{{ field.help_text }}</span>{% endif %}
+            </label>
+          {% endfor %}
+        </div>
+        <div class="modal-actions">
+          <button class="button" type="submit">Otpremi</button>
+          <button class="button button-ghost" type="button" data-close-modal>Otkaži</button>
+        </div>
+      </form>
+    </div>
+  </dialog>
+</section>
+{% endblock %}

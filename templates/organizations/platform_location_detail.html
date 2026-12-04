@@ -36,6 +36,7 @@
           <p class="muted-inline">
             {{ organization.industry.name }}
             {% if organization.address %} · {{ organization.address }}{% endif %}
+            {% if organization.responsible_person %} · {{ organization.responsible_person }}{% endif %}
           </p>
           {% if is_archived %}
             <p class="muted-inline">

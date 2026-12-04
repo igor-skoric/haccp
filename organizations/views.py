@@ -25,6 +25,7 @@ from .access import (
     WORK_MODE_SESSION_KEY,
     accessible_locations,
     can_add_location,
+    can_edit_company_details,
 )
 from .archiving import (
     archive_company,
@@ -282,19 +283,18 @@ def platform_clients(request):
     })
 
 
-@login_required
-def platform_documents(request):
-    if not _require_platform_hub(request):
-        return HttpResponseForbidden()
-    _clear_work_mode(request)
-    from documents.models import DocumentTemplate
-    templates = list(
-        DocumentTemplate.objects.order_by('sort_order', 'code')
-    )
-    return render(request, 'organizations/platform_documents.html', {
-        'nav': 'documents',
-        'templates': templates,
-    })
+# DOCS-1/2: platform DMS views žive u documents.platform_dms (re-export ovde).
+from documents.platform_dms import (  # noqa: E402
+    platform_client_doc_download,
+    platform_client_doc_preview,
+    platform_client_doc_preview_filled,
+    platform_client_document_detail,
+    platform_documents,
+    platform_library_detail,
+    platform_library_download,
+    platform_library_preview,
+    platform_library_preview_filled,
+)
 
 
 @login_required
@@ -316,7 +316,18 @@ def platform_client_detail(request, pk):
             initial={'industry': industry_id},
             auto_id='loc-%s',
         )
-    edit_form = CompanyNameForm(initial={'name': company.name}, auto_id='company-%s')
+    can_edit_company = can_edit_company_details(request.user, company)
+    edit_form = CompanyNameForm(
+        initial={
+            'name': company.name,
+            'address': company.address,
+            'zip_code': company.zip_code,
+            'city': company.city,
+            'pib': company.pib,
+            'mb': company.mb,
+        },
+        auto_id='company-%s',
+    ) if can_edit_company else None
     add_form = CompanyMemberForm(company=company, actor=request.user) if can_users else None
     edit_member_form = None
     edit_user_id = None
@@ -324,6 +335,10 @@ def platform_client_detail(request, pk):
 
     if request.method == 'POST':
         action = (request.POST.get('action') or '').strip()
+        from documents.platform_dms import handle_company_documentation_post
+        docs_redirect = handle_company_documentation_post(request, company)
+        if docs_redirect is not None:
+            return docs_redirect
         if action == 'enter_location':
             raw = request.POST.get('location_id')
             if raw is None or not str(raw).isdigit():
@@ -341,11 +356,12 @@ def platform_client_detail(request, pk):
                 return redirect(success_url)
             locations = list(company.locations.select_related('industry').order_by('name', 'pk'))
         elif action == 'edit_client':
+            if not can_edit_company:
+                return HttpResponseForbidden()
             edit_form = CompanyNameForm(request.POST, auto_id='company-%s')
             if edit_form.is_valid():
-                company.name = edit_form.cleaned_data['name']
-                company.save(update_fields=['name'])
-                messages.success(request, 'Naziv firme je sačuvan.')
+                _apply_company_details(company, edit_form.cleaned_data)
+                messages.success(request, 'Podaci firme su sačuvani.')
                 return redirect(success_url)
         elif action == 'add_member':
             if not can_users or company.is_archived:
@@ -523,22 +539,38 @@ def platform_client_detail(request, pk):
         else:
             staff_members.append(row)
 
+    from documents.platform_dms import company_documentation_context
+    docs_ctx = company_documentation_context(company)
+
     return render(request, 'organizations/platform_client_detail.html', {
         'nav': 'clients',
         'company': company,
         'locations': locations,
         'location_form': location_form,
-        'edit_form': edit_form,
+        'edit_form': edit_form if not company.is_archived else None,
         'add_form': add_form if not company.is_archived else None,
         'owners': owners,
         'managers': managers,
         'staff_members': staff_members,
         'member_count': len(owners) + len(managers) + len(staff_members),
         'can_manage_users': can_users and not company.is_archived,
+        'can_edit_company': can_edit_company and not company.is_archived,
         'can_archive_company': can_edit and not company.is_archived,
         'can_reactivate_company': can_edit and company.is_archived,
         'back_url': reverse('platform_clients'),
+        **docs_ctx,
     })
+
+
+def _apply_company_details(company, cleaned):
+    company.name = cleaned['name']
+    company.address = cleaned.get('address') or ''
+    company.zip_code = cleaned.get('zip_code') or ''
+    company.city = cleaned.get('city') or ''
+    company.pib = cleaned.get('pib') or ''
+    company.mb = cleaned.get('mb') or ''
+    company.save(update_fields=['name', 'address', 'zip_code', 'city', 'pib', 'mb'])
+
 
 def _clear_work_mode(request):
     org_id = request.session.pop(WORK_MODE_SESSION_KEY, None)
@@ -585,6 +617,8 @@ def _location_page(request, org, company, *, back_url, nav, show_members, succes
                 'name': org.name,
                 'address': org.address,
                 'industry': org.industry_id,
+                'responsible_person': org.responsible_person,
+                'haccp_team': org.haccp_team,
             },
         )
     if request.method == 'POST':
@@ -633,6 +667,8 @@ def _location_page(request, org, company, *, back_url, nav, show_members, succes
                 org.name = edit_form.cleaned_data['name']
                 org.address = edit_form.cleaned_data['address']
                 org.industry = edit_form.cleaned_data['industry']
+                org.responsible_person = edit_form.cleaned_data.get('responsible_person') or ''
+                org.haccp_team = edit_form.cleaned_data.get('haccp_team') or ''
                 org.full_clean()
                 org.save()
                 messages.success(request, 'Podaci lokacije su sačuvani.')
@@ -828,17 +864,61 @@ def settings_page(request):
     else:
         profile_role = user.get_role_display()
     can_users = can_manage_company_users(user, company)
+    can_company = can_edit_company_details(user, company) if company else False
     return render(request, 'organizations/settings.html', {
         'nav': 'settings',
         'config_url': _with_org(reverse('settings_config'), organizations, org),
         'locations_url': _with_org(reverse('settings_locations'), organizations, org),
+        'company_url': (
+            _with_org(reverse('settings_company'), organizations, org)
+            if can_company else ''
+        ),
         'users_url': _with_org(reverse('settings_users'), organizations, org) if can_users else '',
         'can_manage_users': can_users,
+        'can_edit_company': can_company,
         'company': company,
         'locations': locations,
         'profile_name': user.get_full_name() or user.username,
         'profile_initials': user_initials(user),
         'profile_role': profile_role,
+    })
+
+
+@login_required
+def settings_company(request):
+    """Vlasnik (i platform admin u tenant kontekstu) uređuje PIB/MB/sedište firme."""
+    org, organizations = _settings_target(request)
+    _locations, _location_form, company = _location_context(request, org)
+    if company is None:
+        return redirect('settings')
+    if not can_edit_company_details(request.user, company):
+        return HttpResponseForbidden()
+    if company.is_archived:
+        messages.error(request, 'Arhivirana firma se ne menja.')
+        return redirect(_with_org(reverse('settings'), organizations, org))
+
+    success_url = _with_org(reverse('settings_company'), organizations, org)
+    form = CompanyNameForm(
+        initial={
+            'name': company.name,
+            'address': company.address,
+            'zip_code': company.zip_code,
+            'city': company.city,
+            'pib': company.pib,
+            'mb': company.mb,
+        },
+    )
+    if request.method == 'POST':
+        form = CompanyNameForm(request.POST)
+        if form.is_valid():
+            _apply_company_details(company, form.cleaned_data)
+            messages.success(request, 'Podaci firme su sačuvani.')
+            return redirect(success_url)
+    return render(request, 'organizations/settings_company.html', {
+        'nav': 'settings',
+        'company': company,
+        'form': form,
+        'back_url': _with_org(reverse('settings'), organizations, org),
     })
 
 

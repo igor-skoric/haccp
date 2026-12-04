@@ -25,17 +25,20 @@ from .checklist import (
     present_run,
     progress_counts,
 )
+from .dms import visible_client_documents_for_tenant
 from .forms import CustomGeneralDocumentForm, GeneralDocumentUploadForm
 from .formatting import format_fixed_document
 from .general import (
     FIXED_SLOT_TOTAL,
     add_custom_document,
+    annotate_preview,
     build_office_preview_html,
     document_preview_kind,
     general_slot_board,
     replace_document_file,
     upsert_fixed_document,
 )
+from .merge import is_docx_name, is_pdf_name, merge_docx
 from .kinds import KIND_BY_CODE, KINDS
 from .models import DocumentTemplate, InspectionRecord, OrganizationGeneralDocument
 
@@ -317,15 +320,44 @@ def general_documents(request):
             messages.error(request, 'Nepoznata radnja.')
 
     board = general_slot_board(org)
+    managed_docs = _annotate_managed_docs_for_client(
+        visible_client_documents_for_tenant(org)
+    )
     return render(request, 'documents/general.html', {
         'nav': 'docs',
         'back_url': reverse('dashboard'),
         'writable': writable,
         'board': board,
+        'managed_docs': managed_docs,
         'upload_form': upload_form,
         'custom_form': custom_form,
         'show_custom_form': custom_form.is_bound and custom_form.errors,
     })
+
+
+def _annotate_managed_docs_for_client(queryset):
+    """Pripremi DMS dokumente za isti preview UX kao Opšti dokumenti."""
+    docs = list(queryset)
+    for doc in docs:
+        version = doc.current_version
+        if version is None or not version.file:
+            doc.preview_kind = 'file'
+            doc.preview_ext = 'FILE'
+            doc.original_name = ''
+            doc.file = None
+            continue
+        # Privremeno mapiranje na interfejs koji general.annotate_preview očekuje.
+        doc.file = version.file
+        doc.original_name = version.original_name or os.path.basename(version.file.name)
+        annotate_preview(doc)
+    return docs
+
+
+def _client_managed_document_for_tenant(organization, pk):
+    return get_object_or_404(
+        visible_client_documents_for_tenant(organization),
+        pk=pk,
+    )
 
 
 @xframe_options_sameorigin
@@ -357,6 +389,61 @@ def general_document_download(request, pk):
     return _serve_general_document(request, pk, as_attachment=True)
 
 
+@xframe_options_sameorigin
+@login_required
+@require_tenant
+@require_GET
+def managed_document_preview(request, pk):
+    org = request.tenant
+    doc = _client_managed_document_for_tenant(org, pk)
+    version = doc.current_version
+    if version is None or not version.file:
+        raise Http404
+    # Adapter za office preview helper.
+    adapter = type('ManagedPreview', (), {})()
+    adapter.file = version.file
+    adapter.original_name = version.original_name or ''
+    adapter.title = doc.title
+    filename = version.original_name or getattr(version.file, 'name', '')
+    as_mode = (request.GET.get('as') or '').strip().lower()
+    force_attachment = as_mode in {'docx', 'file', 'download'}
+    # DOCX: merge promenljivih — default pravi Word fajl.
+    if is_docx_name(filename) and document_preview_kind(adapter) == 'office':
+        merged = merge_docx(
+            version.file,
+            company=org.company,
+            organization=org,
+            library_document=doc.source_document,
+            client_document=doc,
+        )
+        download_name = (
+            (filename[:-5] + '-popunjeno.docx')
+            if filename.lower().endswith('.docx')
+            else (filename + '-popunjeno.docx')
+        )
+        docx_type = (
+            'application/vnd.openxmlformats-officedocument'
+            '.wordprocessingml.document'
+        )
+        response = HttpResponse(merged.content, content_type=docx_type)
+        disposition = 'attachment' if force_attachment else 'inline'
+        response['Content-Disposition'] = f'{disposition}; filename="{download_name}"'
+        return response
+    return _serve_managed_document_version(version, as_attachment=False)
+
+
+@login_required
+@require_tenant
+@require_GET
+def managed_document_download(request, pk):
+    org = request.tenant
+    doc = _client_managed_document_for_tenant(org, pk)
+    version = doc.current_version
+    if version is None or not version.file:
+        raise Http404
+    return _serve_managed_document_version(version, as_attachment=True)
+
+
 def _serve_general_document(request, pk, *, as_attachment):
     org = request.tenant
     doc = get_object_or_404(
@@ -382,6 +469,26 @@ def _serve_general_document(request, pk, *, as_attachment):
         response['Content-Disposition'] = f'inline; filename="{filename}"'
         response['X-Frame-Options'] = 'SAMEORIGIN'
         # FileResponse može da prosledi middleware DENY ako header kasnije nestane.
+        response.headers['X-Frame-Options'] = 'SAMEORIGIN'
+    return response
+
+
+def _serve_managed_document_version(version, *, as_attachment):
+    filename = version.original_name or os.path.basename(version.file.name)
+    content_type, _ = mimetypes.guess_type(filename)
+    if not content_type:
+        content_type, _ = mimetypes.guess_type(version.file.name)
+    if not content_type:
+        content_type = 'application/octet-stream'
+    response = FileResponse(
+        version.file.open('rb'),
+        as_attachment=as_attachment,
+        filename=filename,
+        content_type=content_type,
+    )
+    if not as_attachment:
+        response['Content-Disposition'] = f'inline; filename="{filename}"'
+        response['X-Frame-Options'] = 'SAMEORIGIN'
         response.headers['X-Frame-Options'] = 'SAMEORIGIN'
     return response
 

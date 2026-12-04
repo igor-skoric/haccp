@@ -225,11 +225,16 @@ class LocationAccessTests(TestCase):
         response = self.client.post(reverse('platform_client_detail', args=[self.company.pk]), {
             'action': 'edit_client',
             'name': 'Centar DOO',
+            'address': 'Sedište 1',
+            'zip_code': '11080',
+            'city': 'Zemun',
+            'pib': '123456789',
+            'mb': '98765432',
         })
         self.assertEqual(response.status_code, 302)
         saved = self.client.get(response.url)
         self.assertContains(saved, 'toast')
-        self.assertContains(saved, 'Naziv firme je sačuvan.')
+        self.assertContains(saved, 'Podaci firme su sačuvani.')
         self.assertNotContains(saved, 'class="messages"')
         location = self.client.post(
             reverse('platform_location_detail', args=[self.company.pk, self.home.pk]),
@@ -238,14 +243,23 @@ class LocationAccessTests(TestCase):
                 'name': 'Centar lokal',
                 'address': 'Cara Dušana 10',
                 'industry': self.home.industry_id,
+                'responsible_person': 'Ana Anić',
+                'haccp_team': 'Ana Anić — vođa\nMarko Marković — član',
             },
         )
         self.assertEqual(location.status_code, 302)
         self.home.refresh_from_db()
         self.company.refresh_from_db()
         self.assertEqual(self.company.name, 'Centar DOO')
+        self.assertEqual(self.company.address, 'Sedište 1')
+        self.assertEqual(self.company.zip_code, '11080')
+        self.assertEqual(self.company.city, 'Zemun')
+        self.assertEqual(self.company.pib, '123456789')
+        self.assertEqual(self.company.mb, '98765432')
         self.assertEqual(self.home.name, 'Centar lokal')
         self.assertEqual(self.home.address, 'Cara Dušana 10')
+        self.assertEqual(self.home.responsible_person, 'Ana Anić')
+        self.assertIn('Marko Marković', self.home.haccp_team)
 
     def test_platform_admin_delete_location_is_rejected_history_kept(self):
         spot = seed_default_cold_spots(self.home)[0]

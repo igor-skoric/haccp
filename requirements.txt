@@ -2,4 +2,5 @@ Django==5.2.18
 whitenoise==6.11.0
 openpyxl==3.1.5
 mammoth==1.11.0
+python-docx==1.2.0
 psycopg[binary]>=3.2

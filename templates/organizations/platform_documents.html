@@ -8,26 +8,273 @@
     <div class="page-header client-head">
       <div>
         <h1>Dokumenti</h1>
-        <p class="lede">Katalog šablona (samo pregled). Puna administracija kataloga i uključivanje po objektu stiže kasnije.</p>
+        <p class="lede">Centralni Document Management System — šabloni, dodela klijentima i promenljiva polja. Aktiviran dokument vidi se klijentu na Opšti dokumenti.</p>
       </div>
+      {% if dms_tab == 'library' %}
+        <div class="client-actions">
+          <button class="button" type="button" data-open-modal="create-library-doc">
+            {% include 'partials/icon.html' with name='plus' css='btn-icon' %}
+            Novi šablon
+          </button>
+        </div>
+      {% endif %}
     </div>
 
-    <div class="settings-list">
-      {% for doc in templates %}
-        <div class="settings-company">
-          <span class="row-main">
-            {% include 'partials/icon.html' with name='file-text' %}
-            <strong>{{ doc.code }} · {{ doc.title }}</strong>
-          </span>
-          <span>
-            {{ doc.get_kind_display }}
-            {% if doc.is_fixed %} · fiksno{% else %} · prilagodljivo{% endif %}
-          </span>
-        </div>
-      {% empty %}
-        {% include 'partials/_empty_state.html' with icon='file-text' title='Katalog je prazan' description='Šabloni dokumenata još nisu uvezeni.' %}
+    <nav class="filter-tabs tabs-cols-4 dms-tabs" aria-label="Dokumenti sekcije">
+      {% for tab in dms_tabs %}
+        <a class="filter-tab{% if tab.on %} is-on{% endif %}" href="{{ tab.url }}">{{ tab.label }}</a>
       {% endfor %}
-    </div>
+    </nav>
+
+    {% if dms_tab == 'library' %}
+      <form method="get" class="dms-filters" action="{% url 'platform_documents' %}">
+        <input type="hidden" name="tab" value="library">
+        <label class="field">
+          <span class="sr-only">Pretraga</span>
+          <input class="input" type="search" name="q" value="{{ q }}" placeholder="Pretraga šifre, naziva…">
+        </label>
+        <label class="field">
+          <span class="sr-only">Kategorija</span>
+          <select class="input" name="category">
+            <option value="">Sve kategorije</option>
+            {% for cat in categories %}
+              <option value="{{ cat.pk }}"{% if filter_category == cat.pk|stringformat:'s' %} selected{% endif %}>{{ cat.name }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label class="field">
+          <span class="sr-only">Status</span>
+          <select class="input" name="status">
+            <option value="">Svi statusi</option>
+            {% for value, label in status_choices %}
+              <option value="{{ value }}"{% if filter_status == value %} selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <button class="button button-ghost" type="submit">Filtriraj</button>
+        <button class="button button-ghost" type="button" data-open-modal="create-category">Nova kategorija</button>
+      </form>
+
+      <div class="settings-list dms-list">
+        {% for doc in documents %}
+          <a href="{% url 'platform_library_detail' doc.pk %}">
+            <span class="row-main">
+              {% include 'partials/icon.html' with name='file-text' %}
+              <strong>{{ doc.code }} · {{ doc.title }}</strong>
+              <span class="pill pill-muted">{{ doc.category.name }}</span>
+              {% if doc.status == 'active' %}
+                <span class="client-detail-status is-active">Aktivan</span>
+              {% elif doc.status == 'archived' %}
+                <span class="client-detail-status is-archived">Arhiviran</span>
+              {% else %}
+                <span class="pill">Nacrt</span>
+              {% endif %}
+            </span>
+            <span>
+              {% if doc.current_version %}
+                v{{ doc.current_version.version_number }}
+                · {{ doc.current_version.get_status_display }}
+              {% else %}
+                bez fajla
+              {% endif %}
+            </span>
+          </a>
+        {% empty %}
+          {% include 'partials/_empty_state.html' with icon='file-text' title='Biblioteka je prazna' description='Dodaj prvi DOCX/PDF šablon u centralnu biblioteku.' cta_modal='create-library-doc' cta_label='Novi šablon' %}
+        {% endfor %}
+      </div>
+
+      {% if catalog_templates %}
+        <details class="dms-catalog-ref">
+          <summary>Referenca: postojeći katalog DocumentTemplate ({{ catalog_templates|length }})</summary>
+          <p class="lede">Read-only katalog koji i dalje koristi klijentski prikaz i dodele zadataka. DMS šabloni su odvojeni i ne menjaju ove stavke.</p>
+          <div class="settings-list">
+            {% for doc in catalog_templates %}
+              <div class="settings-company">
+                <span class="row-main">
+                  {% include 'partials/icon.html' with name='clipboard' %}
+                  <strong>{{ doc.code }} · {{ doc.title }}</strong>
+                </span>
+                <span>{{ doc.get_kind_display }}{% if doc.is_fixed %} · fiksno{% endif %}</span>
+              </div>
+            {% endfor %}
+          </div>
+        </details>
+      {% endif %}
+
+      <dialog class="modal" id="create-library-doc" aria-labelledby="create-library-title">
+        <div class="modal-card">
+          <header class="modal-head">
+            <h2 id="create-library-title">Novi šablon</h2>
+            <p class="lede">Upload DOCX/PDF. Status ostaje nacrt dok ga ne aktiviraš. Upload nije automatsko odobravanje.</p>
+          </header>
+          <form method="post" enctype="multipart/form-data" class="modal-form" novalidate>
+            {% csrf_token %}
+            <input type="hidden" name="action" value="create_library">
+            <div class="modal-body stack-form">
+              {% for field in create_form %}
+                <label class="field">
+                  <span>{{ field.label }}</span>
+                  {{ field }}
+                  {% if field.errors %}<span class="field-error">{{ field.errors|striptags }}</span>{% endif %}
+                </label>
+              {% endfor %}
+            </div>
+            <div class="modal-actions">
+              <button class="button" type="submit">Sačuvaj</button>
+              <button class="button button-ghost" type="button" data-close-modal>Otkaži</button>
+            </div>
+          </form>
+        </div>
+      </dialog>
+
+      <dialog class="modal" id="create-category" aria-labelledby="create-category-title">
+        <div class="modal-card">
+          <header class="modal-head">
+            <h2 id="create-category-title">Nova kategorija</h2>
+          </header>
+          <form method="post" class="modal-form" novalidate>
+            {% csrf_token %}
+            <input type="hidden" name="action" value="create_category">
+            <div class="modal-body stack-form">
+              {% for field in category_form %}
+                <label class="field">
+                  <span>{{ field.label }}</span>
+                  {{ field }}
+                </label>
+              {% endfor %}
+            </div>
+            <div class="modal-actions">
+              <button class="button" type="submit">Dodaj</button>
+              <button class="button button-ghost" type="button" data-close-modal>Otkaži</button>
+            </div>
+          </form>
+        </div>
+      </dialog>
+
+    {% elif dms_tab == 'clients' %}
+      <form method="get" class="dms-filters" action="{% url 'platform_documents' %}">
+        <input type="hidden" name="tab" value="clients">
+        <label class="field">
+          <span class="sr-only">Pretraga</span>
+          <input class="input" type="search" name="q" value="{{ q }}" placeholder="Firma, naziv, šifra…">
+        </label>
+        <label class="field">
+          <span class="sr-only">Firma</span>
+          <select class="input" name="company">
+            <option value="">Sve firme</option>
+            {% for co in companies %}
+              <option value="{{ co.pk }}"{% if filter_company == co.pk|stringformat:'s' %} selected{% endif %}>{{ co.name }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label class="field">
+          <span class="sr-only">Aktivnost</span>
+          <select class="input" name="active">
+            <option value="">Svi</option>
+            <option value="1"{% if filter_active == '1' %} selected{% endif %}>Aktivni</option>
+            <option value="0"{% if filter_active == '0' %} selected{% endif %}>Neaktivni</option>
+          </select>
+        </label>
+        <button class="button button-ghost" type="submit">Filtriraj</button>
+      </form>
+
+      <div class="settings-list dms-list">
+        {% for doc in client_docs %}
+          <a href="{% url 'platform_client_document_detail' doc.pk %}">
+            <span class="row-main">
+              {% include 'partials/icon.html' with name='file-text' %}
+              <strong>{{ doc.title }}</strong>
+              <span class="pill pill-muted">{{ doc.company.name }}</span>
+              {% if doc.is_active %}
+                <span class="client-detail-status is-active">Aktivan</span>
+              {% else %}
+                <span class="pill">Neaktivan</span>
+              {% endif %}
+            </span>
+            <span>
+              {{ doc.scope_label }}
+              · {{ doc.get_status_display }}
+              {% if doc.source_document %} · iz {{ doc.source_document.code }}{% else %} · samo klijent{% endif %}
+            </span>
+          </a>
+        {% empty %}
+          {% include 'partials/_empty_state.html' with icon='building' title='Nema klijentske dokumentacije' description='Dodeli šablon sa detalja firme ili kreiraj dokument samo za klijenta.' %}
+        {% endfor %}
+      </div>
+
+    {% elif dms_tab == 'variables' %}
+      <div class="page-header client-head dms-subhead">
+        <p class="lede">Registar za buduće automatsko popunjavanje (DOCPROPERTY, placeholderi, tabele). Bez Word generatora u ovoj etapi.</p>
+        <button class="button" type="button" data-open-modal="create-variable">
+          {% include 'partials/icon.html' with name='plus' css='btn-icon' %}
+          Prilagođena promenljiva
+        </button>
+      </div>
+      <div class="settings-list dms-list">
+        {% for var in variables %}
+          <div class="settings-company">
+            <span class="row-main">
+              {% include 'partials/icon.html' with name='sliders' %}
+              <strong>{{ var.label }}</strong>
+              <span class="pill pill-muted">{{ var.key }}</span>
+              <span class="pill">{{ var.get_value_kind_display }}</span>
+            </span>
+            <span>
+              {{ var.get_source_kind_display }}
+              {% if var.binding.placeholder %} · {{ var.binding.placeholder }}{% endif %}
+              {% if var.binding.docproperty %} · DOCPROPERTY: {{ var.binding.docproperty }}{% endif %}
+            </span>
+          </div>
+        {% empty %}
+          {% include 'partials/_empty_state.html' with icon='sliders' title='Nema promenljivih' description='Ugrađene promenljive se kreiraju pri prvom otvaranju DMS-a.' %}
+        {% endfor %}
+      </div>
+
+      <dialog class="modal" id="create-variable" aria-labelledby="create-variable-title">
+        <div class="modal-card">
+          <header class="modal-head">
+            <h2 id="create-variable-title">Prilagođena promenljiva</h2>
+          </header>
+          <form method="post" class="modal-form" novalidate>
+            {% csrf_token %}
+            <input type="hidden" name="action" value="create_variable">
+            <div class="modal-body stack-form">
+              {% for field in variable_form %}
+                <label class="field">
+                  <span>{{ field.label }}</span>
+                  {{ field }}
+                </label>
+              {% endfor %}
+            </div>
+            <div class="modal-actions">
+              <button class="button" type="submit">Dodaj</button>
+              <button class="button button-ghost" type="button" data-close-modal>Otkaži</button>
+            </div>
+          </form>
+        </div>
+      </dialog>
+
+    {% else %}
+      <div class="settings-list dms-list">
+        {% for event in events %}
+          <div class="settings-company">
+            <span class="row-main">
+              {% include 'partials/icon.html' with name='clipboard' %}
+              <strong>{{ event.get_action_display }}</strong>
+              {% if event.company %}<span class="pill pill-muted">{{ event.company.name }}</span>{% endif %}
+            </span>
+            <span>
+              {{ event.at|date:"d.m.Y. H:i" }}
+              {% if event.actor %} · {{ event.actor.get_full_name|default:event.actor.username }}{% endif %}
+              {% if event.summary %} · {{ event.summary }}{% endif %}
+            </span>
+          </div>
+        {% empty %}
+          {% include 'partials/_empty_state.html' with icon='clipboard' title='Nema izmena' description='Akcije nad DMS dokumentima pojaviće se ovde.' %}
+        {% endfor %}
+      </div>
+    {% endif %}
   </div>
 </section>
 {% endblock %}

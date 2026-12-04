@@ -33,6 +33,15 @@
           </span>
         </a>
       {% endif %}
+      {% if can_edit_company and company_url %}
+        <a href="{{ company_url }}">
+          <span class="row-main">
+            {% include 'partials/icon.html' with name='building-2' %}
+            <strong>Firma</strong>
+          </span>
+          <span>PIB, MB, sedište, poštanski broj, grad</span>
+        </a>
+      {% endif %}
       {% if company %}
         <a href="{{ locations_url }}">
           <span class="row-main">

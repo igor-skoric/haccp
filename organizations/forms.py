@@ -32,7 +32,18 @@ WEEKDAYS = (
 
 
 class CompanyNameForm(forms.Form):
+    """Detalji firme za DMS merge (naziv, sedište, grad, PIB, MB)."""
+
     name = forms.CharField(label='Naziv firme', max_length=200)
+    address = forms.CharField(
+        label='Adresa sedišta',
+        max_length=300,
+        required=False,
+    )
+    zip_code = forms.CharField(label='Poštanski broj', max_length=20, required=False)
+    city = forms.CharField(label='Grad', max_length=120, required=False)
+    pib = forms.CharField(label='PIB', max_length=20, required=False)
+    mb = forms.CharField(label='Matični broj', max_length=20, required=False)
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -41,6 +52,25 @@ class CompanyNameForm(forms.Form):
 
     def clean_name(self):
         return ' '.join(self.cleaned_data['name'].split())
+
+    def clean_address(self):
+        return ' '.join((self.cleaned_data.get('address') or '').split())
+
+    def clean_zip_code(self):
+        return ''.join((self.cleaned_data.get('zip_code') or '').split())
+
+    def clean_city(self):
+        return ' '.join((self.cleaned_data.get('city') or '').split())
+
+    def clean_pib(self):
+        return ''.join((self.cleaned_data.get('pib') or '').split())
+
+    def clean_mb(self):
+        return ''.join((self.cleaned_data.get('mb') or '').split())
+
+
+# Alias — isti oblik; stariji kod / testovi mogu koristiti bilo koje ime.
+CompanyDetailsForm = CompanyNameForm
 
 
 class PlatformCreateClientForm(forms.Form):
@@ -128,6 +158,17 @@ class LocationForm(forms.Form):
         queryset=Industry.objects.none(),
         empty_label='Izaberite delatnost',
     )
+    responsible_person = forms.CharField(
+        label='Odgovorno lice',
+        max_length=200,
+        required=False,
+    )
+    haccp_team = forms.CharField(
+        label='HACCP tim',
+        required=False,
+        widget=forms.Textarea(attrs={'rows': 3}),
+        help_text='Jedan član po liniji ili slobodan tekst.',
+    )
 
     def __init__(self, *args, company=None, location=None, **kwargs):
         self.company = company
@@ -151,6 +192,12 @@ class LocationForm(forms.Form):
         if not address:
             raise forms.ValidationError('Upiši adresu lokacije.')
         return address
+
+    def clean_responsible_person(self):
+        return ' '.join((self.cleaned_data.get('responsible_person') or '').split())
+
+    def clean_haccp_team(self):
+        return (self.cleaned_data.get('haccp_team') or '').strip()
 
 
 class _SettingsForm(forms.ModelForm):

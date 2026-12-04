@@ -1,0 +1,25 @@
+<div class="general-filled">
+  <button
+    type="button"
+    class="general-file-open"
+    data-preview-url="{% url 'managed_document_preview' document.pk %}"
+    data-preview-kind="{{ document.preview_kind }}"
+    data-preview-title="{{ document.title|escape }}"
+    data-preview-name="{{ document.original_name|default:document.file.name|escape }}"
+    title="Otvori pregled"
+  >
+    <span class="general-file-badge" aria-hidden="true">{{ document.preview_ext }}</span>
+    <span class="general-file-label">{{ document.original_name|default:document.file.name }}</span>
+  </button>
+
+  <div class="general-icon-actions" role="group" aria-label="Akcije dokumenta">
+    <a
+      class="general-icon-btn"
+      href="{% url 'managed_document_download' document.pk %}"
+      title="Preuzmi"
+      aria-label="Preuzmi"
+    >
+      {% include 'partials/icon.html' with name='download' css='ui-icon' %}
+    </a>
+  </div>
+</div>
