@@ -153,10 +153,10 @@ class AssignFromLibraryForm(forms.Form):
         empty_label='Nivo firme',
     )
     activate = forms.BooleanField(
-        label='Aktiviraj odmah (admin)',
+        label='Objavi klijentu odmah',
         required=False,
-        initial=False,
-        help_text='Ne otvara klijentski prikaz dokumenata.',
+        initial=True,
+        help_text='Aktiviran dokument se vidi na Opšti dokumenti (pregled/preuzimanje).',
     )
 
     def __init__(self, *args, company=None, **kwargs):

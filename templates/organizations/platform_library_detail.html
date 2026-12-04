@@ -32,6 +32,14 @@
             <button class="button" type="submit">Aktiviraj šablon</button>
           </form>
         {% endif %}
+        {% if can_assign_all %}
+          <form method="post">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="assign_all_clients">
+            <input type="hidden" name="activate" value="on">
+            <button class="button" type="submit">Dodeli svim klijentima</button>
+          </form>
+        {% endif %}
         {% if doc.status != 'archived' %}
           <form method="post">
             {% csrf_token %}

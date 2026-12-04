@@ -1,4 +1,4 @@
-"""DOCS-1 — centralni DMS (admin-only), bez uticaja na klijentski prikaz / Task Engine."""
+"""DOCS-1 — centralni DMS: dodela klijentima, bez uticaja na Task Engine / checklist."""
 
 import tempfile
 from pathlib import Path
@@ -11,6 +11,7 @@ from accounts.models import User
 from documents.dms import (
     activate_library_document,
     add_library_version,
+    assign_library_to_all_clients,
     assign_library_to_client,
     create_library_document,
     ensure_dms_defaults,
@@ -108,7 +109,7 @@ class Docs1DmsTests(TestCase):
         self.assertContains(page, 'Dokumentacija klijenata')
         self.assertContains(page, 'Promenljiva polja')
         self.assertContains(page, 'Istorija izmena')
-        self.assertContains(page, 'nisu automatski vidljivi klijentima')
+        self.assertContains(page, 'vidi se klijentu na Opšti dokumenti')
 
         self.client.force_login(self.owner)
         self.assertEqual(self.client.get(url).status_code, 403)
@@ -223,7 +224,7 @@ class Docs1DmsTests(TestCase):
             OrganizationGeneralDocument.objects.filter(organization=self.org).exists()
         )
 
-    def test_client_docs_not_visible_on_client_general_page(self):
+    def test_active_client_docs_visible_on_general_page(self):
         doc = create_library_document(
             self.admin,
             code='OB-DMS-X',
@@ -232,7 +233,7 @@ class Docs1DmsTests(TestCase):
             uploaded_file=_pdf('ob.pdf'),
         )
         activate_library_document(self.admin, doc)
-        assign_library_to_client(
+        client_doc = assign_library_to_client(
             self.admin,
             company=self.company,
             library_doc=doc,
@@ -241,10 +242,87 @@ class Docs1DmsTests(TestCase):
         self.client.force_login(self.staff)
         page = self.client.get(reverse('general_documents'))
         self.assertEqual(page.status_code, 200)
-        self.assertNotContains(page, 'Obrazac X')
-        dash = self.client.get(reverse('dashboard'))
-        self.assertEqual(dash.status_code, 200)
-        self.assertNotContains(dash, 'OB-DMS-X')
+        self.assertContains(page, 'Dokumenti iz sistema')
+        self.assertContains(page, 'Obrazac X')
+        self.assertContains(page, 'OB-DMS-X')
+        download = self.client.get(
+            reverse('managed_document_download', args=[client_doc.pk])
+        )
+        self.assertEqual(download.status_code, 200)
+        self.assertIn('attachment', download.get('Content-Disposition', ''))
+
+        # Neaktivan = sakriven.
+        client_doc.is_active = False
+        client_doc.save(update_fields=['is_active'])
+        hidden = self.client.get(reverse('general_documents'))
+        self.assertNotContains(hidden, 'Obrazac X')
+        client_doc.is_active = True
+        client_doc.save(update_fields=['is_active'])
+
+        # Drugi tenant ne vidi tuđi dokument (čak i ako je aktivan).
+        other_staff = User.objects.create_user(
+            username='dms-other-staff',
+            password='test-pass',
+            role=User.Role.STAFF,
+            organization=self.other_org,
+        )
+        self.client.force_login(other_staff)
+        other_page = self.client.get(reverse('general_documents'))
+        self.assertEqual(other_page.status_code, 200)
+        self.assertNotContains(other_page, 'Obrazac X')
+        self.assertEqual(
+            self.client.get(
+                reverse('managed_document_download', args=[client_doc.pk])
+            ).status_code,
+            404,
+        )
+
+    def test_assign_library_to_all_clients(self):
+        doc = create_library_document(
+            self.admin,
+            code='PR-ALL',
+            title='Za sve firme',
+            category=self.category,
+            uploaded_file=_pdf('all.pdf'),
+        )
+        activate_library_document(self.admin, doc)
+        detail = reverse('platform_library_detail', args=[doc.pk])
+        page = self.client.get(detail)
+        self.assertContains(page, 'Dodeli svim klijentima')
+
+        response = self.client.post(detail, {
+            'action': 'assign_all_clients',
+            'activate': 'on',
+        })
+        self.assertEqual(response.status_code, 302)
+        for company in (self.company, self.other_company):
+            copy = ClientManagedDocument.objects.get(
+                company=company,
+                source_document=doc,
+                organization__isnull=True,
+            )
+            self.assertTrue(copy.is_active)
+
+        # Idempotentno — drugi poziv ne duplira.
+        self.client.post(detail, {
+            'action': 'assign_all_clients',
+            'activate': 'on',
+        })
+        self.assertEqual(
+            ClientManagedDocument.objects.filter(source_document=doc).count(),
+            2,
+        )
+
+        created, skipped = assign_library_to_all_clients(
+            self.admin, doc, activate=True,
+        )
+        self.assertEqual(created, [])
+        self.assertEqual(len(skipped), 2)
+
+        # Custom Opšti dokumenti ostaju netaknuti.
+        self.assertFalse(
+            OrganizationGeneralDocument.objects.filter(organization=self.org).exists()
+        )
 
     def test_company_detail_documentation_section(self):
         doc = create_library_document(

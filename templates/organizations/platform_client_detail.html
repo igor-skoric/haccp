@@ -162,7 +162,7 @@
             Dokumentacija
             <span class="client-detail-count">{{ managed_docs|length }}</span>
           </h2>
-          <p class="muted-inline">Admin DMS — nije vidljivo u klijentskoj sekciji Dokumenti. Aktivacija ne pokreće zadatke.</p>
+          <p class="muted-inline">Aktivacija objavljuje dokument klijentu na Opšti dokumenti. Ne pokreće zadatke ni kontrolne liste.</p>
         </div>
         {% if not company.is_archived %}
           <div class="client-detail-hero-actions">
@@ -252,7 +252,7 @@
         <div class="modal-card">
           <header class="modal-head">
             <h2 id="create-client-doc-title">Dokument samo za klijenta</h2>
-            <p class="lede">DOCX/PDF koji ne potiče iz centralne biblioteke. Ostaje admin-only.</p>
+            <p class="lede">DOCX/PDF van biblioteke. Posle aktivacije klijent ga vidi na Opšti dokumenti.</p>
           </header>
           <form method="post" enctype="multipart/form-data" class="modal-form">
             {% csrf_token %}

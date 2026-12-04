@@ -26,6 +26,7 @@ from .dms import (
     approve_library_version,
     archive_client_document,
     archive_library_document,
+    assign_library_to_all_clients,
     assign_library_to_client,
     client_documents_for_company,
     create_category,
@@ -309,6 +310,22 @@ def platform_library_detail(request, pk):
                 archive_library_document(request.user, doc)
                 messages.success(request, 'Šablon je arhiviran.')
                 return redirect('platform_library_detail', pk=doc.pk)
+            elif action == 'assign_all_clients':
+                activate = request.POST.get('activate') == 'on'
+                created, skipped = assign_library_to_all_clients(
+                    request.user,
+                    doc,
+                    activate=activate,
+                )
+                messages.success(
+                    request,
+                    (
+                        f'Šablon dodeljen: {len(created)} novih firmi, '
+                        f'{len(skipped)} već imalo kopiju.'
+                        + (' Dokumenti su objavljeni klijentima.' if activate else '')
+                    ),
+                )
+                return redirect('platform_library_detail', pk=doc.pk)
             else:
                 messages.error(request, 'Nepoznata radnja.')
         except ValidationError as exc:
@@ -326,6 +343,10 @@ def platform_library_detail(request, pk):
         'client_copies': client_copies,
         'meta_form': meta_form,
         'version_form': version_form,
+        'can_assign_all': (
+            doc.status == ManagedDocument.TemplateStatus.ACTIVE
+            and doc.current_version_id is not None
+        ),
         'back_url': reverse('platform_documents') + '?tab=library',
     })
 
@@ -416,17 +437,24 @@ def handle_company_documentation_post(request, company):
             if not form.is_valid():
                 messages.error(request, 'Proveri izbor šablona.')
                 return redirect('platform_client_detail', pk=company.pk)
+            activated = bool(form.cleaned_data.get('activate'))
             assign_library_to_client(
                 request.user,
                 company=company,
                 library_doc=form.cleaned_data['library_document'],
                 organization=form.cleaned_data.get('organization'),
-                activate=bool(form.cleaned_data.get('activate')),
+                activate=activated,
             )
-            messages.success(
-                request,
-                'Dokument je dodat u dokumentaciju klijenta (nije vidljiv klijentu).',
-            )
+            if activated:
+                messages.success(
+                    request,
+                    'Dokument je dodat i objavljen klijentu na Opšti dokumenti.',
+                )
+            else:
+                messages.success(
+                    request,
+                    'Dokument je dodat (neaktivan). Aktiviraj ga da ga klijent vidi.',
+                )
             return redirect('platform_client_detail', pk=company.pk)
 
         if action == 'create_client_document':
@@ -454,10 +482,10 @@ def handle_company_documentation_post(request, company):
         )
         if action == 'activate_client_document':
             set_client_document_active(request.user, doc, active=True)
-            messages.success(request, 'Dokument aktiviran (admin).')
+            messages.success(request, 'Dokument objavljen klijentu.')
         elif action == 'deactivate_client_document':
             set_client_document_active(request.user, doc, active=False)
-            messages.success(request, 'Dokument deaktiviran.')
+            messages.success(request, 'Dokument sakriven od klijenta.')
         elif action == 'archive_client_document':
             archive_client_document(request.user, doc)
             messages.success(request, 'Dokument arhiviran.')

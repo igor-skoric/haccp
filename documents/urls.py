@@ -14,6 +14,16 @@ urlpatterns = [
         views.general_document_download,
         name='general_document_download',
     ),
+    path(
+        'opsti-dokumenti/sistem/<int:pk>/pregled/',
+        views.managed_document_preview,
+        name='managed_document_preview',
+    ),
+    path(
+        'opsti-dokumenti/sistem/<int:pk>/preuzmi/',
+        views.managed_document_download,
+        name='managed_document_download',
+    ),
     path('plan/', views.library, {'kind': 'HP'}, name='plan'),
     path('procedure/', views.library, {'kind': 'PR'}, name='procedures'),
     path('uputstva/', views.library, {'kind': 'UP'}, name='instructions'),

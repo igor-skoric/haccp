@@ -1,6 +1,8 @@
-"""DOCS-1 — servisi za centralni Document Management System (admin-only).
+"""DOCS-1 — servisi za centralni Document Management System.
 
-Ne dira DocumentTemplate dodele, klijentski prikaz, ni Task Engine.
+File-based DMS (biblioteka + dodele klijentima). Odvojeno od Task Engine,
+InspectionRecord / checklist i OrganizationGeneralDocument fiksnih slotova.
+Aktiviran ClientManagedDocument je vidljiv klijentu na Opšti dokumenti.
 """
 
 from __future__ import annotations
@@ -617,7 +619,7 @@ def approve_client_version(actor, version: ClientManagedDocumentVersion):
 
 @transaction.atomic
 def set_client_document_active(actor, doc: ClientManagedDocument, *, active: bool):
-    """Admin aktivacija — NE otvara klijentski UI ni Task Engine."""
+    """Admin aktivacija = objavi klijentu (Opšti dokumenti). Ne dira Task Engine."""
     doc.is_active = active
     doc.updated_by = actor
     doc.save(update_fields=['is_active', 'updated_by', 'updated_at'])
@@ -635,6 +637,95 @@ def set_client_document_active(actor, doc: ClientManagedDocument, *, active: boo
         summary=('Aktiviran' if active else 'Deaktiviran') + f' · {doc.title}',
     )
     return doc
+
+
+@transaction.atomic
+def assign_library_to_all_clients(actor, library_doc: ManagedDocument, *, activate: bool = True):
+    """
+    Dodeli šablon svim aktivnim firmama (nivo firme).
+    Idempotentno: postojeća ne-arhivirana kopija se ne duplira; po želji se aktivira.
+    """
+    from organizations.models import Company
+
+    if library_doc.current_version_id is None or not library_doc.current_version.file:
+        raise ValidationError('Šablon nema fajl za dodelu.')
+
+    companies = list(
+        Company.objects.filter(archived_at__isnull=True).order_by('name', 'id')
+    )
+    created = []
+    skipped = []
+    for company in companies:
+        existing = (
+            ClientManagedDocument.objects
+            .filter(
+                company=company,
+                source_document=library_doc,
+                organization__isnull=True,
+            )
+            .exclude(status=DocumentLifecycleStatus.ARCHIVED)
+            .select_related('current_version')
+            .first()
+        )
+        if existing is not None:
+            skipped.append(existing)
+            if activate and not existing.is_active:
+                set_client_document_active(actor, existing, active=True)
+            if (
+                activate
+                and existing.current_version_id
+                and existing.current_version.status != DocumentLifecycleStatus.CURRENT
+            ):
+                approve_client_version(actor, existing.current_version)
+            continue
+        created.append(
+            assign_library_to_client(
+                actor,
+                company=company,
+                library_doc=library_doc,
+                organization=None,
+                activate=activate,
+            )
+        )
+
+    record_audit(
+        action=DocumentAuditEvent.Action.CLIENT_ASSIGN_ALL,
+        actor=actor,
+        entity_type='ManagedDocument',
+        entity_id=library_doc.pk,
+        summary=(
+            f'Dodeljen {library_doc.code} svim klijentima '
+            f'({len(created)} novo, {len(skipped)} već postoji)'
+        ),
+        payload={
+            'created_ids': [doc.pk for doc in created],
+            'skipped_ids': [doc.pk for doc in skipped],
+            'activate': activate,
+        },
+    )
+    return created, skipped
+
+
+def visible_client_documents_for_tenant(organization):
+    """
+    Aktivni DMS dokumenti vidljivi klijentu na lokaciji:
+    nivo firme (organization IS NULL) + dokumenti te lokacije.
+    """
+    if organization is None or organization.company_id is None:
+        return ClientManagedDocument.objects.none()
+    return (
+        ClientManagedDocument.objects
+        .filter(
+            company_id=organization.company_id,
+            is_active=True,
+        )
+        .exclude(status=DocumentLifecycleStatus.ARCHIVED)
+        .filter(
+            Q(organization__isnull=True) | Q(organization=organization)
+        )
+        .select_related('category', 'current_version', 'source_document', 'organization')
+        .order_by('title', '-id')
+    )
 
 
 @transaction.atomic

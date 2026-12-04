@@ -229,9 +229,10 @@ class OrganizationGeneralDocument(models.Model):
 
 
 # ---------------------------------------------------------------------------
-# DOCS-1 — Centralni Document Management System (admin-only)
-# Odvojeno od DocumentTemplate (klijentski katalog / Task Engine dodele)
-# i OrganizationGeneralDocument (klijentski „Opšti dokumenti“).
+# DOCS-1 — Centralni Document Management System (file-based)
+# Odvojeno od DocumentTemplate (katalog / Task Engine), InspectionRecord
+# i OrganizationGeneralDocument (fiksni slotovi + custom „Opšti dokumenti“).
+# Aktiviran ClientManagedDocument je vidljiv klijentu uz Opšti dokumenti.
 # ---------------------------------------------------------------------------
 
 DMS_LIBRARY_EXTENSIONS = ('pdf', 'docx')
@@ -409,7 +410,7 @@ class ManagedDocumentVersion(models.Model):
 class ClientManagedDocument(models.Model):
     """
     Personalizovani dokument klijenta (admin DMS).
-    Nije vidljiv u klijentskoj sekciji Dokumenti / Opšti dokumenti.
+    Kada je is_active=True, vidi se klijentu na Opšti dokumenti (read-only).
     """
 
     company = models.ForeignKey(
@@ -456,9 +457,9 @@ class ClientManagedDocument(models.Model):
     )
     description = models.TextField('opis', blank=True, default='')
     is_active = models.BooleanField(
-        'aktivan za klijenta (admin)',
+        'vidljiv klijentu',
         default=False,
-        help_text='Admin aktivacija paketa; ne otvara klijentski prikaz.',
+        help_text='Aktivacija objavljuje dokument klijentu na Opšti dokumenti (bez Task Engine).',
     )
     status = models.CharField(
         'status',
@@ -702,6 +703,7 @@ class DocumentAuditEvent(models.Model):
         LIBRARY_ARCHIVE = 'library_archive', 'Arhiviran šablon'
         LIBRARY_VERSION_APPROVE = 'library_version_approve', 'Odobrena verzija šablona'
         CLIENT_ASSIGN = 'client_assign', 'Dodeljen iz biblioteke'
+        CLIENT_ASSIGN_ALL = 'client_assign_all', 'Dodeljen svim klijentima'
         CLIENT_CREATE = 'client_create', 'Kreiran klijentski dokument'
         CLIENT_UPDATE = 'client_update', 'Izmenjen klijentski dokument'
         CLIENT_VERSION = 'client_version', 'Nova klijentska verzija'

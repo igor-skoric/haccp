@@ -82,6 +82,29 @@
         </form>
       </details>
     {% endif %}
+
+    {% if managed_docs %}
+      <div class="block-head general-custom-head">
+        <h2>Dokumenti iz sistema</h2>
+        <p class="lede">Dodeljeni iz centralne biblioteke — pregled i preuzimanje.</p>
+      </div>
+      <div class="general-slots general-custom-list">
+        {% for doc in managed_docs %}
+          <article class="general-slot is-filled">
+            <div class="general-slot-head">
+              <strong>{% if doc.code %}{{ doc.code }} · {% endif %}{{ doc.title }}</strong>
+              {% if doc.category %}<span class="pill pill-muted">{{ doc.category.name }}</span>{% endif %}
+              <span class="pill">Sistem</span>
+            </div>
+            {% if doc.file %}
+              {% include 'documents/_managed_filled.html' with document=doc %}
+            {% else %}
+              <p class="lede">Fajl nije dostupan.</p>
+            {% endif %}
+          </article>
+        {% endfor %}
+      </div>
+    {% endif %}
   </div>
 </section>
 
