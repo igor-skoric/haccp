@@ -32,7 +32,7 @@ WEEKDAYS = (
 
 
 class CompanyNameForm(forms.Form):
-    """Detalji firme za DMS merge (naziv, sedište, PIB, MB)."""
+    """Detalji firme za DMS merge (naziv, sedište, grad, PIB, MB)."""
 
     name = forms.CharField(label='Naziv firme', max_length=200)
     address = forms.CharField(
@@ -40,6 +40,8 @@ class CompanyNameForm(forms.Form):
         max_length=300,
         required=False,
     )
+    zip_code = forms.CharField(label='Poštanski broj', max_length=20, required=False)
+    city = forms.CharField(label='Grad', max_length=120, required=False)
     pib = forms.CharField(label='PIB', max_length=20, required=False)
     mb = forms.CharField(label='Matični broj', max_length=20, required=False)
 
@@ -53,6 +55,12 @@ class CompanyNameForm(forms.Form):
 
     def clean_address(self):
         return ' '.join((self.cleaned_data.get('address') or '').split())
+
+    def clean_zip_code(self):
+        return ''.join((self.cleaned_data.get('zip_code') or '').split())
+
+    def clean_city(self):
+        return ' '.join((self.cleaned_data.get('city') or '').split())
 
     def clean_pib(self):
         return ''.join((self.cleaned_data.get('pib') or '').split())

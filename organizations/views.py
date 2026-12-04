@@ -321,6 +321,8 @@ def platform_client_detail(request, pk):
         initial={
             'name': company.name,
             'address': company.address,
+            'zip_code': company.zip_code,
+            'city': company.city,
             'pib': company.pib,
             'mb': company.mb,
         },
@@ -563,9 +565,11 @@ def platform_client_detail(request, pk):
 def _apply_company_details(company, cleaned):
     company.name = cleaned['name']
     company.address = cleaned.get('address') or ''
+    company.zip_code = cleaned.get('zip_code') or ''
+    company.city = cleaned.get('city') or ''
     company.pib = cleaned.get('pib') or ''
     company.mb = cleaned.get('mb') or ''
-    company.save(update_fields=['name', 'address', 'pib', 'mb'])
+    company.save(update_fields=['name', 'address', 'zip_code', 'city', 'pib', 'mb'])
 
 
 def _clear_work_mode(request):
@@ -898,6 +902,8 @@ def settings_company(request):
         initial={
             'name': company.name,
             'address': company.address,
+            'zip_code': company.zip_code,
+            'city': company.city,
             'pib': company.pib,
             'mb': company.mb,
         },

@@ -85,6 +85,8 @@ class CompanyDetailsTests(TestCase):
         saved = self.client.post(reverse('settings_company'), {
             'name': 'Detalj Firma DOO',
             'address': 'Beogradska 5',
+            'zip_code': '11000',
+            'city': 'Beograd',
             'pib': '111222333',
             'mb': '55566677',
         })
@@ -92,6 +94,8 @@ class CompanyDetailsTests(TestCase):
         self.company.refresh_from_db()
         self.assertEqual(self.company.name, 'Detalj Firma DOO')
         self.assertEqual(self.company.address, 'Beogradska 5')
+        self.assertEqual(self.company.zip_code, '11000')
+        self.assertEqual(self.company.city, 'Beograd')
         self.assertEqual(self.company.pib, '111222333')
         self.assertEqual(self.company.mb, '55566677')
 
@@ -101,6 +105,8 @@ class CompanyDetailsTests(TestCase):
             self.client.post(reverse('settings_company'), {
                 'name': 'Haker',
                 'address': '',
+                'zip_code': '',
+                'city': '',
                 'pib': '',
                 'mb': '',
             }).status_code,
@@ -109,9 +115,11 @@ class CompanyDetailsTests(TestCase):
 
     def test_merge_reads_new_company_and_location_fields(self):
         self.company.address = 'Sedište 9'
+        self.company.zip_code = '21000'
+        self.company.city = 'Novi Sad'
         self.company.pib = '999888777'
         self.company.mb = '12312312'
-        self.company.save(update_fields=['address', 'pib', 'mb'])
+        self.company.save(update_fields=['address', 'zip_code', 'city', 'pib', 'mb'])
         self.org.responsible_person = 'Petar Petrović'
         self.org.haccp_team = 'Petar Petrović — vođa\nIvana Ilić — član'
         self.org.save(update_fields=['responsible_person', 'haccp_team'])
@@ -125,6 +133,8 @@ class CompanyDetailsTests(TestCase):
         }
         self.assertEqual(values['company_name'], 'Detalj Firma')
         self.assertEqual(values['company_address'], 'Sedište 9')
+        self.assertEqual(values['company_zipcode'], '21000')
+        self.assertEqual(values['company_city'], 'Novi Sad')
         self.assertEqual(values['pib'], '999888777')
         self.assertEqual(values['mb'], '12312312')
         self.assertEqual(values['location_address'], 'Ulica 1')

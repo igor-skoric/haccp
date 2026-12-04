@@ -32,7 +32,6 @@ from .general import (
     FIXED_SLOT_TOTAL,
     add_custom_document,
     annotate_preview,
-    build_docx_bytes_preview_html,
     build_office_preview_html,
     document_preview_kind,
     general_slot_board,
@@ -407,9 +406,8 @@ def managed_document_preview(request, pk):
     adapter.title = doc.title
     filename = version.original_name or getattr(version.file, 'name', '')
     as_mode = (request.GET.get('as') or '').strip().lower()
-    want_html = as_mode == 'html'
     force_attachment = as_mode in {'docx', 'file', 'download'}
-    # DOCX: merge promenljivih — default pravi Word fajl; HTML samo uz ?as=html.
+    # DOCX: merge promenljivih — default pravi Word fajl.
     if is_docx_name(filename) and document_preview_kind(adapter) == 'office':
         merged = merge_docx(
             version.file,
@@ -427,28 +425,9 @@ def managed_document_preview(request, pk):
             'application/vnd.openxmlformats-officedocument'
             '.wordprocessingml.document'
         )
-        if not want_html:
-            response = HttpResponse(merged.content, content_type=docx_type)
-            disposition = 'attachment' if force_attachment else 'inline'
-            response['Content-Disposition'] = f'{disposition}; filename="{download_name}"'
-            return response
-        html = build_docx_bytes_preview_html(
-            merged.content,
-            title=doc.title,
-            name=download_name,
-            badge='Sa podacima',
-            download_url=request.path + '?as=download',
-            context_label=org.name,
-        )
-        response = HttpResponse(html, content_type='text/html; charset=utf-8')
-        response['X-Frame-Options'] = 'SAMEORIGIN'
-        return response
-    if want_html and document_preview_kind(adapter) == 'office':
-        response = HttpResponse(
-            build_office_preview_html(adapter),
-            content_type='text/html; charset=utf-8',
-        )
-        response['X-Frame-Options'] = 'SAMEORIGIN'
+        response = HttpResponse(merged.content, content_type=docx_type)
+        disposition = 'attachment' if force_attachment else 'inline'
+        response['Content-Disposition'] = f'{disposition}; filename="{download_name}"'
         return response
     return _serve_managed_document_version(version, as_attachment=False)
 

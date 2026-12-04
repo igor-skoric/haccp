@@ -29,6 +29,8 @@ class Company(models.Model):
     name = models.CharField('naziv', max_length=200)
     slug = models.SlugField(max_length=60, unique=True, blank=True)
     address = models.CharField('adresa sedišta', max_length=300, blank=True, default='')
+    zip_code = models.CharField('poštanski broj', max_length=20, blank=True, default='')
+    city = models.CharField('grad', max_length=120, blank=True, default='')
     pib = models.CharField('PIB', max_length=20, blank=True, default='')
     mb = models.CharField('matični broj', max_length=20, blank=True, default='')
     created_at = models.DateTimeField('kreirano', auto_now_add=True)

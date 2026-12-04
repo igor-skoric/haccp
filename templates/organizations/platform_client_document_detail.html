@@ -106,16 +106,14 @@
               <span class="muted-inline">{{ ver.original_name }}</span>
             </span>
             <span class="dms-version-actions">
-              <a class="button button-ghost" href="{% url 'platform_client_doc_preview' doc.pk ver.pk %}">Pregled</a>
               <a
                 class="button button-ghost"
-                href="{% url 'platform_client_doc_preview_filled' doc.pk ver.pk %}"
-              >Pregled sa podacima</a>
+                href="{% url 'platform_client_doc_preview' doc.pk ver.pk %}"
+              >Original DOCX/PDF</a>
               <a
                 class="button button-ghost"
                 href="{% url 'platform_client_doc_preview_filled' doc.pk ver.pk %}?as=download"
-              >Preuzmi DOCX sa podacima</a>
-              <a class="button button-ghost" href="{% url 'platform_client_doc_download' doc.pk ver.pk %}">Preuzmi</a>
+              >Popunjeni DOCX</a>
               {% if ver.status != 'current' and ver.status != 'archived' %}
                 <form method="post">
                   {% csrf_token %}

@@ -54,6 +54,30 @@ BUILTIN_VARIABLES = (
         'sort_order': 20,
     },
     {
+        'key': 'company_zipcode',
+        'label': 'Poštanski broj firme',
+        'description': 'Poštanski broj sedišta firme (Company.zip_code).',
+        'value_kind': DocumentVariable.ValueKind.TEXT,
+        'binding': {
+            'path': 'company.zip_code',
+            'placeholder': '{{company_zipcode}}',
+            'docproperty': 'CompanyZipCode',
+        },
+        'sort_order': 25,
+    },
+    {
+        'key': 'company_city',
+        'label': 'Grad firme',
+        'description': 'Grad sedišta firme (Company.city).',
+        'value_kind': DocumentVariable.ValueKind.TEXT,
+        'binding': {
+            'path': 'company.city',
+            'placeholder': '{{company_city}}',
+            'docproperty': 'CompanyCity',
+        },
+        'sort_order': 27,
+    },
+    {
         'key': 'pib',
         'label': 'PIB',
         'description': 'Poreski identifikacioni broj firme.',

@@ -226,6 +226,8 @@ class LocationAccessTests(TestCase):
             'action': 'edit_client',
             'name': 'Centar DOO',
             'address': 'Sedište 1',
+            'zip_code': '11080',
+            'city': 'Zemun',
             'pib': '123456789',
             'mb': '98765432',
         })
@@ -250,6 +252,8 @@ class LocationAccessTests(TestCase):
         self.company.refresh_from_db()
         self.assertEqual(self.company.name, 'Centar DOO')
         self.assertEqual(self.company.address, 'Sedište 1')
+        self.assertEqual(self.company.zip_code, '11080')
+        self.assertEqual(self.company.city, 'Zemun')
         self.assertEqual(self.company.pib, '123456789')
         self.assertEqual(self.company.mb, '98765432')
         self.assertEqual(self.home.name, 'Centar lokal')

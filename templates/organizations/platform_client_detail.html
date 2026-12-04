@@ -38,13 +38,17 @@
       </div>
     </header>
     {% if can_edit_company and edit_form %}
-      {% include 'organizations/_object_modal.html' with form=edit_form modal_id='edit-company' title='Firma' action='edit_client' submit_label='Sačuvaj' note='Naziv, sedište, PIB i matični broj — koriste se u dokumentima.' %}
+      {% include 'organizations/_object_modal.html' with form=edit_form modal_id='edit-company' title='Firma' action='edit_client' submit_label='Sačuvaj' note='Naziv, sedište, poštanski broj, grad, PIB i matični broj — koriste se u dokumentima.' %}
     {% endif %}
-    {% if company.address or company.pib or company.mb %}
+    {% if company.address or company.zip_code or company.city or company.pib or company.mb %}
       <p class="muted-inline client-detail-company-meta">
         {% if company.address %}{{ company.address }}{% endif %}
-        {% if company.pib %}{% if company.address %} · {% endif %}PIB {{ company.pib }}{% endif %}
-        {% if company.mb %}{% if company.address or company.pib %} · {% endif %}MB {{ company.mb }}{% endif %}
+        {% if company.zip_code or company.city %}
+          {% if company.address %} · {% endif %}
+          {{ company.zip_code }}{% if company.zip_code and company.city %} {% endif %}{{ company.city }}
+        {% endif %}
+        {% if company.pib %}{% if company.address or company.zip_code or company.city %} · {% endif %}PIB {{ company.pib }}{% endif %}
+        {% if company.mb %}{% if company.address or company.zip_code or company.city or company.pib %} · {% endif %}MB {{ company.mb }}{% endif %}
       </p>
     {% endif %}
 

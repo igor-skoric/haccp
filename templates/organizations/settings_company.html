@@ -9,7 +9,7 @@
       <a class="quiet-link" href="{{ back_url }}">← Podešavanja</a>
     </p>
     <h1>Firma</h1>
-    <p class="lede">{{ company.name }} — podaci za dokumenta (PIB, matični broj, sedište).</p>
+    <p class="lede">{{ company.name }} — podaci za dokumenta (sedište, poštanski broj, grad, PIB, matični broj).</p>
     <form method="post" class="stack-form settings-detail" novalidate>
       {% csrf_token %}
       {% if form.non_field_errors %}
