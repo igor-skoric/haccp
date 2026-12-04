@@ -406,9 +406,11 @@ def managed_document_preview(request, pk):
     adapter.original_name = version.original_name or ''
     adapter.title = doc.title
     filename = version.original_name or getattr(version.file, 'name', '')
-    # DOCX: merge promenljivih za tenant (firma/lokacija) pa HTML pregled.
+    as_mode = (request.GET.get('as') or '').strip().lower()
+    want_html = as_mode == 'html'
+    force_attachment = as_mode in {'docx', 'file', 'download'}
+    # DOCX: merge promenljivih — default pravi Word fajl; HTML samo uz ?as=html.
     if is_docx_name(filename) and document_preview_kind(adapter) == 'office':
-        as_docx = (request.GET.get('as') or '').strip().lower() in {'docx', 'file', 'download'}
         merged = merge_docx(
             version.file,
             company=org.company,
@@ -421,32 +423,27 @@ def managed_document_preview(request, pk):
             if filename.lower().endswith('.docx')
             else (filename + '-popunjeno.docx')
         )
-        if as_docx:
-            response = HttpResponse(
-                merged.content,
-                content_type=(
-                    'application/vnd.openxmlformats-officedocument'
-                    '.wordprocessingml.document'
-                ),
-            )
-            response['Content-Disposition'] = f'attachment; filename="{download_name}"'
+        docx_type = (
+            'application/vnd.openxmlformats-officedocument'
+            '.wordprocessingml.document'
+        )
+        if not want_html:
+            response = HttpResponse(merged.content, content_type=docx_type)
+            disposition = 'attachment' if force_attachment else 'inline'
+            response['Content-Disposition'] = f'{disposition}; filename="{download_name}"'
             return response
-        download_url = request.path + '?as=docx'
         html = build_docx_bytes_preview_html(
             merged.content,
             title=doc.title,
             name=download_name,
             badge='Sa podacima',
-            download_url=download_url,
+            download_url=request.path + '?as=download',
             context_label=org.name,
         )
         response = HttpResponse(html, content_type='text/html; charset=utf-8')
         response['X-Frame-Options'] = 'SAMEORIGIN'
         return response
-    if is_pdf_name(filename):
-        # PDF nema merge — jasno u HTML banneru nije; servi fajl kao i ranije.
-        pass
-    if document_preview_kind(adapter) == 'office':
+    if want_html and document_preview_kind(adapter) == 'office':
         response = HttpResponse(
             build_office_preview_html(adapter),
             content_type='text/html; charset=utf-8',

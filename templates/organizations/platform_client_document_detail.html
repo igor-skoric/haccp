@@ -110,12 +110,10 @@
               <a
                 class="button button-ghost"
                 href="{% url 'platform_client_doc_preview_filled' doc.pk ver.pk %}"
-                target="_blank"
-                rel="noopener"
               >Pregled sa podacima</a>
               <a
                 class="button button-ghost"
-                href="{% url 'platform_client_doc_preview_filled' doc.pk ver.pk %}?as=docx"
+                href="{% url 'platform_client_doc_preview_filled' doc.pk ver.pk %}?as=download"
               >Preuzmi DOCX sa podacima</a>
               <a class="button button-ghost" href="{% url 'platform_client_doc_download' doc.pk ver.pk %}">Preuzmi</a>
               {% if ver.status != 'current' and ver.status != 'archived' %}

@@ -56,7 +56,6 @@ from .dms_forms import (
 from .general import (
     build_docx_bytes_preview_html,
     build_office_preview_html,
-    document_preview_kind,
 )
 from .merge import (
     is_docx_name,
@@ -661,14 +660,6 @@ def platform_library_preview(request, pk, version_id):
         pk=version_id,
         document_id=pk,
     )
-    # Reuse general preview helpers via duck-typing (title/original_name/file).
-    class _Proxy:
-        pass
-    proxy = _Proxy()
-    proxy.title = version.document.title
-    proxy.original_name = version.original_name
-    proxy.file = version.file
-    kind = document_preview_kind(proxy)
     record_audit(
         action=DocumentAuditEvent.Action.PREVIEW,
         actor=request.user,
@@ -676,13 +667,22 @@ def platform_library_preview(request, pk, version_id):
         entity_id=version.pk,
         summary=f'Pregled · {version.document.code}',
     )
-    if kind == 'office' and file_extension(version.original_name or version.file.name) == 'docx':
+    want_html = (request.GET.get('as') or '').strip().lower() == 'html'
+    filename = version.original_name or getattr(version.file, 'name', '')
+    if want_html and file_extension(filename) == 'docx':
+        class _Proxy:
+            pass
+        proxy = _Proxy()
+        proxy.title = version.document.title
+        proxy.original_name = version.original_name
+        proxy.file = version.file
         response = HttpResponse(
             build_office_preview_html(proxy, badge='Šablon'),
             content_type='text/html; charset=utf-8',
         )
         response['X-Frame-Options'] = 'SAMEORIGIN'
         return response
+    # Default: pravi fajl (DOCX/PDF), ne HTML dump.
     return _serve_version_file(request, version, as_attachment=False)
 
 
@@ -743,14 +743,6 @@ def platform_client_doc_preview(request, pk, version_id):
         document=doc,
         company_id=doc.company_id,
     )
-
-    class _Proxy:
-        pass
-    proxy = _Proxy()
-    proxy.title = doc.title
-    proxy.original_name = version.original_name
-    proxy.file = version.file
-    kind = document_preview_kind(proxy)
     record_audit(
         action=DocumentAuditEvent.Action.PREVIEW,
         actor=request.user,
@@ -759,7 +751,15 @@ def platform_client_doc_preview(request, pk, version_id):
         entity_id=version.pk,
         summary=f'Pregled · {doc.title}',
     )
-    if kind == 'office' and file_extension(version.original_name or version.file.name) == 'docx':
+    want_html = (request.GET.get('as') or '').strip().lower() == 'html'
+    filename = version.original_name or getattr(version.file, 'name', '')
+    if want_html and file_extension(filename) == 'docx':
+        class _Proxy:
+            pass
+        proxy = _Proxy()
+        proxy.title = doc.title
+        proxy.original_name = version.original_name
+        proxy.file = version.file
         response = HttpResponse(
             build_office_preview_html(proxy, badge='Šablon'),
             content_type='text/html; charset=utf-8',
@@ -825,7 +825,9 @@ def _respond_filled_preview(
     require_company: bool = False,
 ):
     filename = version.original_name or os.path.basename(version.file.name)
-    as_docx = (request.GET.get('as') or '').strip().lower() in {'docx', 'file', 'download'}
+    as_mode = (request.GET.get('as') or '').strip().lower()
+    want_html = as_mode == 'html'
+    force_attachment = as_mode in {'docx', 'file', 'download'}
 
     if organization is not None and company is not None:
         if organization.company_id != company.pk:
@@ -854,7 +856,7 @@ def _respond_filled_preview(
             'filled': True,
             'company_id': getattr(company, 'pk', None),
             'organization_id': getattr(organization, 'pk', None),
-            'as': 'docx' if as_docx else 'html',
+            'as': as_mode or 'docx',
         },
     )
 
@@ -863,7 +865,7 @@ def _respond_filled_preview(
             'PDF nema merge promenljivih. Koristi DOCX šablon za pregled sa podacima, '
             'ili običan „Pregled“ za PDF.'
         )
-        if as_docx:
+        if force_attachment:
             return HttpResponse(note, status=415, content_type='text/plain; charset=utf-8')
         from .general import wrap_document_preview_html
         html = wrap_document_preview_html(
@@ -892,15 +894,15 @@ def _respond_filled_preview(
         client_document=client_document,
     )
     download_name = _filled_filename(filename)
+    docx_type = (
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    )
 
-    if as_docx:
-        response = HttpResponse(
-            merged.content,
-            content_type=(
-                'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-            ),
-        )
-        response['Content-Disposition'] = f'attachment; filename="{download_name}"'
+    # Default UX = pravi merge-ovani Word fajl (ne HTML dump).
+    if not want_html:
+        response = HttpResponse(merged.content, content_type=docx_type)
+        disposition = 'attachment' if force_attachment else 'inline'
+        response['Content-Disposition'] = f'{disposition}; filename="{download_name}"'
         return response
 
     context_bits = []
@@ -909,11 +911,11 @@ def _respond_filled_preview(
     if organization is not None:
         context_bits.append(organization.name)
     download_url = request.get_full_path()
+    # HTML opcija: link ka default DOCX odgovoru.
     if 'as=' in download_url:
-        download_url = download_url  # already has params
+        download_url = download_url.split('as=')[0].rstrip('?&')
     sep = '&' if '?' in download_url else '?'
-    if 'as=docx' not in download_url:
-        download_url = f'{download_url}{sep}as=docx'
+    download_url = f'{download_url}{sep}as=download'
 
     html = build_docx_bytes_preview_html(
         merged.content,

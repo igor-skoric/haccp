@@ -185,8 +185,8 @@
       <header class="modal-head">
         <h2 id="preview-filled-title">Pregled sa podacima</h2>
         <p class="lede">
-          Popunjava promenljiva polja podacima izabranog klijenta / lokacije.
-          DOCX se merge-uje; PDF nema merge.
+          Otvara isti Word fajl sa popunjenim poljima iz baze (ne HTML dump).
+          PDF nema merge.
         </p>
       </header>
       <div class="modal-body stack-form">
@@ -208,8 +208,8 @@
         </label>
       </div>
       <div class="modal-actions">
-        <a class="button" id="preview-filled-open" href="#" target="_blank" rel="noopener">Otvori pregled</a>
-        <a class="button button-ghost" id="preview-filled-download" href="#">Preuzmi DOCX sa podacima</a>
+        <a class="button" id="preview-filled-open" href="#">Otvori Word fajl</a>
+        <a class="button button-ghost" id="preview-filled-download" href="#">Preuzmi DOCX</a>
         <button class="button button-ghost" type="button" data-close-modal>Otkaži</button>
       </div>
     </div>
@@ -262,7 +262,7 @@
         params.set('organization_id', orgSelect.value);
       }
       openLink.href = baseUrl + '?' + params.toString();
-      params.set('as', 'docx');
+      params.set('as', 'download');
       downloadLink.href = baseUrl + '?' + params.toString();
     }
 

@@ -175,18 +175,25 @@ class Docs2PreviewMergeTests(TestCase):
         self.assertEqual(detail.status_code, 200)
         self.assertContains(detail, 'Pregled sa podacima')
 
-        html = self.client.get(
+        preview = self.client.get(
             reverse('platform_library_preview_filled', args=[doc.pk, version.pk]),
             {'company_id': self.company.pk, 'organization_id': self.org.pk},
         )
-        self.assertEqual(html.status_code, 200)
-        self.assertIn('text/html', html['Content-Type'])
-        self.assertContains(html, 'Override Firma')
-        self.assertContains(html, 'Lokacija Merge')
-        self.assertContains(html, 'class="page doc-body"')
-        self.assertContains(html, 'Preuzmi DOCX')
-        self.assertContains(html, 'Sa podacima')
-        self.assertNotContains(html, 'Popunjeno polja:')
+        self.assertEqual(preview.status_code, 200)
+        self.assertIn(
+            'wordprocessingml.document',
+            preview['Content-Type'],
+        )
+        self.assertIn('inline', preview['Content-Disposition'])
+        preview_bytes = (
+            b''.join(preview.streaming_content)
+            if hasattr(preview, 'streaming_content')
+            else preview.content
+        )
+        text = _docx_xml_texts(preview_bytes)
+        self.assertIn('Override Firma', text)
+        self.assertIn('Lokacija Merge', text)
+        self.assertNotIn('{{company_name}}', text)
 
         missing = self.client.get(
             reverse('platform_library_preview_filled', args=[doc.pk, version.pk]),
@@ -198,7 +205,7 @@ class Docs2PreviewMergeTests(TestCase):
             {
                 'company_id': self.company.pk,
                 'organization_id': self.org.pk,
-                'as': 'docx',
+                'as': 'download',
             },
         )
         self.assertEqual(download.status_code, 200)
@@ -208,6 +215,19 @@ class Docs2PreviewMergeTests(TestCase):
                                else download.content)
         self.assertIn('Override Firma', text)
         self.assertNotIn('{{company_name}}', text)
+
+        html = self.client.get(
+            reverse('platform_library_preview_filled', args=[doc.pk, version.pk]),
+            {
+                'company_id': self.company.pk,
+                'organization_id': self.org.pk,
+                'as': 'html',
+            },
+        )
+        self.assertEqual(html.status_code, 200)
+        self.assertIn('text/html', html['Content-Type'])
+        self.assertContains(html, 'class="page doc-body"')
+        self.assertContains(html, 'Override Firma')
 
     def test_pdf_filled_preview_explains_no_merge(self):
         pdf = SimpleUploadedFile('x.pdf', b'%PDF-1.4 test', content_type='application/pdf')
@@ -250,16 +270,26 @@ class Docs2PreviewMergeTests(TestCase):
             reverse('platform_client_doc_preview_filled', args=[client_doc.pk, version.pk]),
         )
         self.assertEqual(admin_preview.status_code, 200)
-        self.assertContains(admin_preview, 'Firma Merge')
+        self.assertIn('wordprocessingml.document', admin_preview['Content-Type'])
+        admin_bytes = (
+            b''.join(admin_preview.streaming_content)
+            if hasattr(admin_preview, 'streaming_content')
+            else admin_preview.content
+        )
+        self.assertIn('Firma Merge', _docx_xml_texts(admin_bytes))
 
         self.client.force_login(self.owner)
         tenant_preview = self.client.get(
             reverse('managed_document_preview', args=[client_doc.pk]),
         )
         self.assertEqual(tenant_preview.status_code, 200)
-        self.assertContains(tenant_preview, 'Firma Merge')
-        self.assertContains(tenant_preview, 'class="page doc-body"')
-        self.assertContains(tenant_preview, 'Preuzmi DOCX')
+        self.assertIn('wordprocessingml.document', tenant_preview['Content-Type'])
+        tenant_bytes = (
+            b''.join(tenant_preview.streaming_content)
+            if hasattr(tenant_preview, 'streaming_content')
+            else tenant_preview.content
+        )
+        self.assertIn('Firma Merge', _docx_xml_texts(tenant_bytes))
 
         # Ne-admin ne sme admin filled endpoint.
         self.assertEqual(
@@ -272,7 +302,7 @@ class Docs2PreviewMergeTests(TestCase):
             403,
         )
 
-    def test_raw_preview_still_shows_template_banner(self):
+    def test_raw_preview_serves_real_docx_file(self):
         doc = create_library_document(
             self.admin,
             code='PR-RAW-1',
@@ -285,6 +315,19 @@ class Docs2PreviewMergeTests(TestCase):
             reverse('platform_library_preview', args=[doc.pk, version.pk]),
         )
         self.assertEqual(page.status_code, 200)
-        self.assertContains(page, 'Šablon')
-        self.assertContains(page, 'class="page doc-body"')
-        self.assertContains(page, '{{company_name}}')
+        self.assertIn('wordprocessingml.document', page['Content-Type'])
+        payload = (
+            b''.join(page.streaming_content)
+            if hasattr(page, 'streaming_content')
+            else page.content
+        )
+        self.assertIn('{{company_name}}', _docx_xml_texts(payload))
+
+        html = self.client.get(
+            reverse('platform_library_preview', args=[doc.pk, version.pk]),
+            {'as': 'html'},
+        )
+        self.assertEqual(html.status_code, 200)
+        self.assertIn('text/html', html['Content-Type'])
+        self.assertContains(html, 'class="page doc-body"')
+        self.assertContains(html, '{{company_name}}')
