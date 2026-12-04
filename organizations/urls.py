@@ -23,6 +23,11 @@ urlpatterns = [
         name='platform_library_preview',
     ),
     path(
+        'klijenti/dokumenti/biblioteka/<int:pk>/verzija/<int:version_id>/pregled-sa-podacima/',
+        views.platform_library_preview_filled,
+        name='platform_library_preview_filled',
+    ),
+    path(
         'klijenti/dokumenti/klijentski/<int:pk>/',
         views.platform_client_document_detail,
         name='platform_client_document_detail',
@@ -36,6 +41,11 @@ urlpatterns = [
         'klijenti/dokumenti/klijentski/<int:pk>/verzija/<int:version_id>/pregled/',
         views.platform_client_doc_preview,
         name='platform_client_doc_preview',
+    ),
+    path(
+        'klijenti/dokumenti/klijentski/<int:pk>/verzija/<int:version_id>/pregled-sa-podacima/',
+        views.platform_client_doc_preview_filled,
+        name='platform_client_doc_preview_filled',
     ),
     path('klijenti/<int:pk>/', views.platform_client_detail, name='platform_client_detail'),
     path(

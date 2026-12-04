@@ -282,15 +282,17 @@ def platform_clients(request):
     })
 
 
-# DOCS-1: platform DMS views žive u documents.platform_dms (re-export ovde).
+# DOCS-1/2: platform DMS views žive u documents.platform_dms (re-export ovde).
 from documents.platform_dms import (  # noqa: E402
     platform_client_doc_download,
     platform_client_doc_preview,
+    platform_client_doc_preview_filled,
     platform_client_document_detail,
     platform_documents,
     platform_library_detail,
     platform_library_download,
     platform_library_preview,
+    platform_library_preview_filled,
 )
 
 

@@ -53,7 +53,16 @@ from .dms_forms import (
     LibraryVersionForm,
     VariableForm,
 )
-from .general import build_office_preview_html, document_preview_kind
+from .general import (
+    build_docx_bytes_preview_html,
+    build_office_preview_html,
+    document_preview_kind,
+)
+from .merge import (
+    is_docx_name,
+    is_pdf_name,
+    merge_docx,
+)
 from .models import (
     ClientManagedDocument,
     ClientManagedDocumentVersion,
@@ -371,6 +380,23 @@ def platform_library_detail(request, pk):
     client_copies = list(
         doc.client_copies.select_related('company', 'organization')[:50]
     )
+    companies = list(
+        Company.objects.filter(archived_at__isnull=True).order_by('name', 'id')[:500]
+    )
+    from organizations.models import Organization
+
+    locations = list(
+        Organization.objects
+        .filter(company_id__in=[c.pk for c in companies], archived_at__isnull=True)
+        .order_by('name', 'id')
+        .values('id', 'name', 'company_id')
+    )
+    preview_company_locations = {}
+    for loc in locations:
+        preview_company_locations.setdefault(str(loc['company_id']), []).append({
+            'id': loc['id'],
+            'name': loc['name'],
+        })
     return render(request, 'organizations/platform_library_detail.html', {
         'nav': 'documents',
         'dms_tabs': _tabs('library'),
@@ -380,6 +406,8 @@ def platform_library_detail(request, pk):
         'client_copies_count': client_copies_count,
         'meta_form': meta_form,
         'version_form': version_form,
+        'preview_companies': companies,
+        'preview_company_locations': preview_company_locations,
         'can_assign_all': (
             doc.status == ManagedDocument.TemplateStatus.ACTIVE
             and doc.current_version_id is not None
@@ -650,12 +678,38 @@ def platform_library_preview(request, pk, version_id):
     )
     if kind == 'office' and file_extension(version.original_name or version.file.name) == 'docx':
         response = HttpResponse(
-            build_office_preview_html(proxy),
+            build_office_preview_html(
+                proxy,
+                banner='Šablon bez merge-a. Za popunjena polja koristi „Pregled sa podacima“.',
+            ),
             content_type='text/html; charset=utf-8',
         )
         response['X-Frame-Options'] = 'SAMEORIGIN'
         return response
     return _serve_version_file(request, version, as_attachment=False)
+
+
+@xframe_options_sameorigin
+@login_required
+@require_GET
+def platform_library_preview_filled(request, pk, version_id):
+    """Pregled / preuzimanje DOCX sa popunjenim promenljivim (kontekst klijent/lokacija)."""
+    if not _require_hub(request):
+        return HttpResponseForbidden()
+    version = get_object_or_404(
+        ManagedDocumentVersion.objects.select_related('document'),
+        pk=version_id,
+        document_id=pk,
+    )
+    return _respond_filled_preview(
+        request,
+        version=version,
+        title=version.document.title,
+        library_document=version.document,
+        company=_company_from_request(request),
+        organization=_organization_from_request(request),
+        require_company=True,
+    )
 
 
 @login_required
@@ -710,9 +764,178 @@ def platform_client_doc_preview(request, pk, version_id):
     )
     if kind == 'office' and file_extension(version.original_name or version.file.name) == 'docx':
         response = HttpResponse(
-            build_office_preview_html(proxy),
+            build_office_preview_html(
+                proxy,
+                banner='Šablon bez merge-a. Za popunjena polja koristi „Pregled sa podacima“.',
+            ),
             content_type='text/html; charset=utf-8',
         )
         response['X-Frame-Options'] = 'SAMEORIGIN'
         return response
     return _serve_version_file(request, version, as_attachment=False, company=doc.company)
+
+
+@xframe_options_sameorigin
+@login_required
+@require_GET
+def platform_client_doc_preview_filled(request, pk, version_id):
+    if not _require_hub(request):
+        return HttpResponseForbidden()
+    doc = get_object_or_404(
+        ClientManagedDocument.objects.select_related('company', 'organization', 'source_document'),
+        pk=pk,
+    )
+    version = get_object_or_404(
+        ClientManagedDocumentVersion,
+        pk=version_id,
+        document=doc,
+        company_id=doc.company_id,
+    )
+    return _respond_filled_preview(
+        request,
+        version=version,
+        title=doc.title,
+        library_document=doc.source_document,
+        client_document=doc,
+        company=doc.company,
+        organization=doc.organization,
+        require_company=False,
+    )
+
+
+def _company_from_request(request):
+    raw = (request.GET.get('company_id') or request.GET.get('company') or '').strip()
+    if not raw.isdigit():
+        return None
+    return Company.objects.filter(pk=int(raw)).first()
+
+
+def _organization_from_request(request):
+    from organizations.models import Organization
+
+    raw = (request.GET.get('organization_id') or request.GET.get('organization') or '').strip()
+    if not raw.isdigit():
+        return None
+    return Organization.objects.select_related('company').filter(pk=int(raw)).first()
+
+
+def _respond_filled_preview(
+    request,
+    *,
+    version,
+    title: str,
+    company=None,
+    organization=None,
+    library_document=None,
+    client_document=None,
+    require_company: bool = False,
+):
+    filename = version.original_name or os.path.basename(version.file.name)
+    as_docx = (request.GET.get('as') or '').strip().lower() in {'docx', 'file', 'download'}
+
+    if organization is not None and company is not None:
+        if organization.company_id != company.pk:
+            return HttpResponse(
+                'Lokacija ne pripada izabranoj firmi.',
+                status=400,
+                content_type='text/plain; charset=utf-8',
+            )
+    if organization is not None and company is None:
+        company = organization.company
+    if require_company and company is None:
+        return HttpResponse(
+            'Za pregled sa podacima izaberi klijenta (company_id).',
+            status=400,
+            content_type='text/plain; charset=utf-8',
+        )
+
+    record_audit(
+        action=DocumentAuditEvent.Action.PREVIEW,
+        actor=request.user,
+        company=company,
+        entity_type=version.__class__.__name__,
+        entity_id=version.pk,
+        summary=f'Pregled sa podacima · {title}',
+        payload={
+            'filled': True,
+            'company_id': getattr(company, 'pk', None),
+            'organization_id': getattr(organization, 'pk', None),
+            'as': 'docx' if as_docx else 'html',
+        },
+    )
+
+    if is_pdf_name(filename, getattr(version.file, 'name', '')):
+        note = (
+            'PDF pregled bez merge-a — promenljiva polja se ne popunjavaju u PDF-u. '
+            'Koristi DOCX šablon za pregled sa podacima.'
+        )
+        if as_docx:
+            return HttpResponse(note, status=415, content_type='text/plain; charset=utf-8')
+        # Serviraj PDF inline uz jasnu napomenu u HTML omotaču nije pogodna —
+        # vraćamo plain text banner + link nije; za admin UX: HTML poruka.
+        html = (
+            '<!doctype html><html lang="sr"><head><meta charset="utf-8">'
+            f'<title>{title}</title></head><body style="font:15px/1.5 system-ui;padding:1.25rem">'
+            f'<h1>{title}</h1><p>{note}</p>'
+            '<p>Običan pregled PDF-a ostaje na dugmetu „Pregled“.</p>'
+            '</body></html>'
+        )
+        return HttpResponse(html, content_type='text/html; charset=utf-8')
+
+    if not is_docx_name(filename, getattr(version.file, 'name', '')):
+        return HttpResponse(
+            'Merge je podržan samo za DOCX.',
+            status=415,
+            content_type='text/plain; charset=utf-8',
+        )
+
+    if not version.file:
+        raise Http404
+
+    merged = merge_docx(
+        version.file,
+        company=company,
+        organization=organization,
+        library_document=library_document,
+        client_document=client_document,
+    )
+    download_name = _filled_filename(filename)
+
+    if as_docx:
+        response = HttpResponse(
+            merged.content,
+            content_type=(
+                'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+            ),
+        )
+        response['Content-Disposition'] = f'attachment; filename="{download_name}"'
+        return response
+
+    context_bits = []
+    if company is not None:
+        context_bits.append(company.name)
+    if organization is not None:
+        context_bits.append(organization.name)
+    context_label = ' · '.join(context_bits) if context_bits else 'bez konteksta'
+    filled_count = sum(1 for item in merged.values if (item.text or '').strip())
+    banner = (
+        f'Pregled sa podacima ({context_label}). '
+        f'Popunjeno polja: {filled_count}/{len(merged.values)}. '
+        'Preuzmi merge-ovani DOCX preko dugmeta „Preuzmi DOCX sa podacima“.'
+    )
+    html = build_docx_bytes_preview_html(
+        merged.content,
+        title=title,
+        name=download_name,
+        banner=banner,
+    )
+    response = HttpResponse(html, content_type='text/html; charset=utf-8')
+    response['X-Frame-Options'] = 'SAMEORIGIN'
+    return response
+
+
+def _filled_filename(original: str) -> str:
+    base = original or 'dokument.docx'
+    if base.lower().endswith('.docx'):
+        return base[:-5] + '-popunjeno.docx'
+    return base + '-popunjeno.docx'

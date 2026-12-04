@@ -102,6 +102,15 @@
             </span>
             <span class="dms-version-actions">
               <a class="button button-ghost" href="{% url 'platform_library_preview' doc.pk ver.pk %}">Pregled</a>
+              <button
+                class="button button-ghost"
+                type="button"
+                data-open-modal="preview-filled"
+                data-filled-url="{% url 'platform_library_preview_filled' doc.pk ver.pk %}"
+                data-version-label="v{{ ver.version_number }}"
+              >
+                Pregled sa podacima
+              </button>
               <a class="button button-ghost" href="{% url 'platform_library_download' doc.pk ver.pk %}">
                 {% include 'partials/icon.html' with name='download' css='btn-icon' %}
                 Preuzmi
@@ -170,6 +179,116 @@
       </form>
     </div>
   </dialog>
+
+  <dialog class="modal" id="preview-filled" aria-labelledby="preview-filled-title">
+    <div class="modal-card">
+      <header class="modal-head">
+        <h2 id="preview-filled-title">Pregled sa podacima</h2>
+        <p class="lede">
+          Popunjava promenljiva polja podacima izabranog klijenta / lokacije.
+          DOCX se merge-uje; PDF nema merge.
+        </p>
+      </header>
+      <div class="modal-body stack-form">
+        <p class="muted-inline" id="preview-filled-version-label"></p>
+        <label class="field">
+          <span>Klijent (firma)</span>
+          <select class="input" id="preview-filled-company" required>
+            <option value="">— izaberi —</option>
+            {% for company in preview_companies %}
+              <option value="{{ company.pk }}">{{ company.name }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label class="field">
+          <span>Lokacija (opciono)</span>
+          <select class="input" id="preview-filled-organization">
+            <option value="">— nivo firme —</option>
+          </select>
+        </label>
+      </div>
+      <div class="modal-actions">
+        <a class="button" id="preview-filled-open" href="#" target="_blank" rel="noopener">Otvori pregled</a>
+        <a class="button button-ghost" id="preview-filled-download" href="#">Preuzmi DOCX sa podacima</a>
+        <button class="button button-ghost" type="button" data-close-modal>Otkaži</button>
+      </div>
+    </div>
+  </dialog>
+
+  {{ preview_company_locations|json_script:"preview-company-locations" }}
+  <script>
+  (function () {
+    var locationsByCompany = {};
+    try {
+      locationsByCompany = JSON.parse(
+        document.getElementById('preview-company-locations').textContent
+      );
+    } catch (e) {
+      locationsByCompany = {};
+    }
+    var baseUrl = '';
+    var companySelect = document.getElementById('preview-filled-company');
+    var orgSelect = document.getElementById('preview-filled-organization');
+    var openLink = document.getElementById('preview-filled-open');
+    var downloadLink = document.getElementById('preview-filled-download');
+    var versionLabel = document.getElementById('preview-filled-version-label');
+
+    function rebuildLocations() {
+      var companyId = companySelect.value;
+      var rows = locationsByCompany[companyId] || [];
+      orgSelect.innerHTML = '<option value="">— nivo firme —</option>';
+      rows.forEach(function (row) {
+        var opt = document.createElement('option');
+        opt.value = row.id;
+        opt.textContent = row.name;
+        orgSelect.appendChild(opt);
+      });
+      syncLinks();
+    }
+
+    function syncLinks() {
+      if (!baseUrl || !companySelect.value) {
+        openLink.href = '#';
+        downloadLink.href = '#';
+        openLink.setAttribute('aria-disabled', 'true');
+        downloadLink.setAttribute('aria-disabled', 'true');
+        return;
+      }
+      openLink.removeAttribute('aria-disabled');
+      downloadLink.removeAttribute('aria-disabled');
+      var params = new URLSearchParams();
+      params.set('company_id', companySelect.value);
+      if (orgSelect.value) {
+        params.set('organization_id', orgSelect.value);
+      }
+      openLink.href = baseUrl + '?' + params.toString();
+      params.set('as', 'docx');
+      downloadLink.href = baseUrl + '?' + params.toString();
+    }
+
+    document.querySelectorAll('[data-filled-url]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        baseUrl = btn.getAttribute('data-filled-url') || '';
+        versionLabel.textContent = btn.getAttribute('data-version-label') || '';
+        syncLinks();
+      });
+    });
+    companySelect.addEventListener('change', rebuildLocations);
+    orgSelect.addEventListener('change', syncLinks);
+    openLink.addEventListener('click', function (ev) {
+      if (!companySelect.value) {
+        ev.preventDefault();
+        companySelect.focus();
+      }
+    });
+    downloadLink.addEventListener('click', function (ev) {
+      if (!companySelect.value) {
+        ev.preventDefault();
+        companySelect.focus();
+      }
+    });
+  })();
+  </script>
 
   <dialog class="modal" id="delete-library-doc" aria-labelledby="delete-library-title">
     <div class="modal-card">

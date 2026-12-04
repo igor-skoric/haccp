@@ -56,7 +56,7 @@ def annotate_preview(document):
     return document
 
 
-def build_office_preview_html(document):
+def build_office_preview_html(document, *, banner: str = ''):
     """HTML telo za pregled DOC/DOCX u modalu."""
     ext = document_extension(document)
     path = Path(document.file.path)
@@ -68,6 +68,26 @@ def build_office_preview_html(document):
         body = '<p>Pregled nije dostupan.</p>'
     title = escape(document.title or 'Dokument')
     name = escape(document.original_name or path.name)
+    return _wrap_office_preview_html(title=title, name=name, body=body, banner=banner)
+
+
+def build_docx_bytes_preview_html(content: bytes, *, title: str, name: str, banner: str = ''):
+    """HTML pregled iz već merge-ovanog DOCX sadržaja (mammoth)."""
+    body = _docx_bytes_to_html(content)
+    return _wrap_office_preview_html(
+        title=escape(title or 'Dokument'),
+        name=escape(name or 'dokument.docx'),
+        body=body,
+        banner=banner,
+    )
+
+
+def _wrap_office_preview_html(*, title: str, name: str, body: str, banner: str = ''):
+    banner_html = ''
+    if banner:
+        banner_html = (
+            f'<p class="banner">{escape(banner)}</p>'
+        )
     return (
         '<!doctype html><html lang="sr"><head><meta charset="utf-8">'
         f'<title>{title}</title>'
@@ -76,17 +96,25 @@ def build_office_preview_html(document):
         'color:#17212b;background:#fff}'
         'h1{font-size:1.05rem;margin:0 0 .35rem}'
         '.meta{color:#667787;font:12px/1.4 ui-monospace,monospace;margin:0 0 1rem}'
+        '.banner{background:#eef6f1;border:1px solid #c5ddd0;color:#1f4d38;'
+        'padding:.55rem .75rem;margin:0 0 1rem;font-size:.9rem}'
         'p{margin:0 0 .7rem;white-space:pre-wrap}'
         '</style></head><body>'
-        f'<h1>{title}</h1><p class="meta">{name}</p>{body}</body></html>'
+        f'<h1>{title}</h1><p class="meta">{name}</p>{banner_html}{body}</body></html>'
     )
 
 
 def _docx_to_html(path):
+    with path.open('rb') as handle:
+        return _docx_bytes_to_html(handle.read())
+
+
+def _docx_bytes_to_html(content: bytes):
+    import io
+
     import mammoth
 
-    with path.open('rb') as handle:
-        result = mammoth.convert_to_html(handle)
+    result = mammoth.convert_to_html(io.BytesIO(content))
     html = (result.value or '').strip()
     return html or '<p>Dokument je prazan.</p>'
 

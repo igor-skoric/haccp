@@ -32,12 +32,14 @@ from .general import (
     FIXED_SLOT_TOTAL,
     add_custom_document,
     annotate_preview,
+    build_docx_bytes_preview_html,
     build_office_preview_html,
     document_preview_kind,
     general_slot_board,
     replace_document_file,
     upsert_fixed_document,
 )
+from .merge import is_docx_name, is_pdf_name, merge_docx
 from .kinds import KIND_BY_CODE, KINDS
 from .models import DocumentTemplate, InspectionRecord, OrganizationGeneralDocument
 
@@ -403,6 +405,47 @@ def managed_document_preview(request, pk):
     adapter.file = version.file
     adapter.original_name = version.original_name or ''
     adapter.title = doc.title
+    filename = version.original_name or getattr(version.file, 'name', '')
+    # DOCX: merge promenljivih za tenant (firma/lokacija) pa HTML pregled.
+    if is_docx_name(filename) and document_preview_kind(adapter) == 'office':
+        as_docx = (request.GET.get('as') or '').strip().lower() in {'docx', 'file', 'download'}
+        merged = merge_docx(
+            version.file,
+            company=org.company,
+            organization=org,
+            library_document=doc.source_document,
+            client_document=doc,
+        )
+        download_name = (
+            (filename[:-5] + '-popunjeno.docx')
+            if filename.lower().endswith('.docx')
+            else (filename + '-popunjeno.docx')
+        )
+        if as_docx:
+            response = HttpResponse(
+                merged.content,
+                content_type=(
+                    'application/vnd.openxmlformats-officedocument'
+                    '.wordprocessingml.document'
+                ),
+            )
+            response['Content-Disposition'] = f'attachment; filename="{download_name}"'
+            return response
+        filled = sum(1 for item in merged.values if (item.text or '').strip())
+        html = build_docx_bytes_preview_html(
+            merged.content,
+            title=doc.title,
+            name=download_name,
+            banner=(
+                f'Pregled sa podacima objekta. Popunjeno: {filled}/{len(merged.values)}.'
+            ),
+        )
+        response = HttpResponse(html, content_type='text/html; charset=utf-8')
+        response['X-Frame-Options'] = 'SAMEORIGIN'
+        return response
+    if is_pdf_name(filename):
+        # PDF nema merge — jasno u HTML banneru nije; servi fajl kao i ranije.
+        pass
     if document_preview_kind(adapter) == 'office':
         response = HttpResponse(
             build_office_preview_html(adapter),
