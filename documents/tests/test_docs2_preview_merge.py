@@ -183,7 +183,10 @@ class Docs2PreviewMergeTests(TestCase):
         self.assertIn('text/html', html['Content-Type'])
         self.assertContains(html, 'Override Firma')
         self.assertContains(html, 'Lokacija Merge')
-        self.assertContains(html, 'Pregled sa podacima')
+        self.assertContains(html, 'class="page doc-body"')
+        self.assertContains(html, 'Preuzmi DOCX')
+        self.assertContains(html, 'Sa podacima')
+        self.assertNotContains(html, 'Popunjeno polja:')
 
         missing = self.client.get(
             reverse('platform_library_preview_filled', args=[doc.pk, version.pk]),
@@ -222,7 +225,8 @@ class Docs2PreviewMergeTests(TestCase):
             {'company_id': self.company.pk},
         )
         self.assertEqual(page.status_code, 200)
-        self.assertContains(page, 'PDF pregled bez merge-a')
+        self.assertContains(page, 'PDF nema merge')
+        self.assertContains(page, 'class="page doc-body"')
 
     def test_client_doc_filled_preview_and_tenant_merge(self):
         doc = create_library_document(
@@ -254,7 +258,8 @@ class Docs2PreviewMergeTests(TestCase):
         )
         self.assertEqual(tenant_preview.status_code, 200)
         self.assertContains(tenant_preview, 'Firma Merge')
-        self.assertContains(tenant_preview, 'Pregled sa podacima')
+        self.assertContains(tenant_preview, 'class="page doc-body"')
+        self.assertContains(tenant_preview, 'Preuzmi DOCX')
 
         # Ne-admin ne sme admin filled endpoint.
         self.assertEqual(
@@ -280,5 +285,6 @@ class Docs2PreviewMergeTests(TestCase):
             reverse('platform_library_preview', args=[doc.pk, version.pk]),
         )
         self.assertEqual(page.status_code, 200)
-        self.assertContains(page, 'Šablon bez merge-a')
+        self.assertContains(page, 'Šablon')
+        self.assertContains(page, 'class="page doc-body"')
         self.assertContains(page, '{{company_name}}')

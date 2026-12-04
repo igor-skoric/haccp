@@ -678,10 +678,7 @@ def platform_library_preview(request, pk, version_id):
     )
     if kind == 'office' and file_extension(version.original_name or version.file.name) == 'docx':
         response = HttpResponse(
-            build_office_preview_html(
-                proxy,
-                banner='Šablon bez merge-a. Za popunjena polja koristi „Pregled sa podacima“.',
-            ),
+            build_office_preview_html(proxy, badge='Šablon'),
             content_type='text/html; charset=utf-8',
         )
         response['X-Frame-Options'] = 'SAMEORIGIN'
@@ -764,10 +761,7 @@ def platform_client_doc_preview(request, pk, version_id):
     )
     if kind == 'office' and file_extension(version.original_name or version.file.name) == 'docx':
         response = HttpResponse(
-            build_office_preview_html(
-                proxy,
-                banner='Šablon bez merge-a. Za popunjena polja koristi „Pregled sa podacima“.',
-            ),
+            build_office_preview_html(proxy, badge='Šablon'),
             content_type='text/html; charset=utf-8',
         )
         response['X-Frame-Options'] = 'SAMEORIGIN'
@@ -866,19 +860,17 @@ def _respond_filled_preview(
 
     if is_pdf_name(filename, getattr(version.file, 'name', '')):
         note = (
-            'PDF pregled bez merge-a — promenljiva polja se ne popunjavaju u PDF-u. '
-            'Koristi DOCX šablon za pregled sa podacima.'
+            'PDF nema merge promenljivih. Koristi DOCX šablon za pregled sa podacima, '
+            'ili običan „Pregled“ za PDF.'
         )
         if as_docx:
             return HttpResponse(note, status=415, content_type='text/plain; charset=utf-8')
-        # Serviraj PDF inline uz jasnu napomenu u HTML omotaču nije pogodna —
-        # vraćamo plain text banner + link nije; za admin UX: HTML poruka.
-        html = (
-            '<!doctype html><html lang="sr"><head><meta charset="utf-8">'
-            f'<title>{title}</title></head><body style="font:15px/1.5 system-ui;padding:1.25rem">'
-            f'<h1>{title}</h1><p>{note}</p>'
-            '<p>Običan pregled PDF-a ostaje na dugmetu „Pregled“.</p>'
-            '</body></html>'
+        from .general import wrap_document_preview_html
+        html = wrap_document_preview_html(
+            title=title,
+            filename=filename,
+            body=f'<p>{note}</p>',
+            badge='PDF',
         )
         return HttpResponse(html, content_type='text/html; charset=utf-8')
 
@@ -916,18 +908,20 @@ def _respond_filled_preview(
         context_bits.append(company.name)
     if organization is not None:
         context_bits.append(organization.name)
-    context_label = ' · '.join(context_bits) if context_bits else 'bez konteksta'
-    filled_count = sum(1 for item in merged.values if (item.text or '').strip())
-    banner = (
-        f'Pregled sa podacima ({context_label}). '
-        f'Popunjeno polja: {filled_count}/{len(merged.values)}. '
-        'Preuzmi merge-ovani DOCX preko dugmeta „Preuzmi DOCX sa podacima“.'
-    )
+    download_url = request.get_full_path()
+    if 'as=' in download_url:
+        download_url = download_url  # already has params
+    sep = '&' if '?' in download_url else '?'
+    if 'as=docx' not in download_url:
+        download_url = f'{download_url}{sep}as=docx'
+
     html = build_docx_bytes_preview_html(
         merged.content,
         title=title,
         name=download_name,
-        banner=banner,
+        badge='Sa podacima',
+        download_url=download_url,
+        context_label=' · '.join(context_bits),
     )
     response = HttpResponse(html, content_type='text/html; charset=utf-8')
     response['X-Frame-Options'] = 'SAMEORIGIN'

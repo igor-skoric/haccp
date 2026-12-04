@@ -431,14 +431,14 @@ def managed_document_preview(request, pk):
             )
             response['Content-Disposition'] = f'attachment; filename="{download_name}"'
             return response
-        filled = sum(1 for item in merged.values if (item.text or '').strip())
+        download_url = request.path + '?as=docx'
         html = build_docx_bytes_preview_html(
             merged.content,
             title=doc.title,
             name=download_name,
-            banner=(
-                f'Pregled sa podacima objekta. Popunjeno: {filled}/{len(merged.values)}.'
-            ),
+            badge='Sa podacima',
+            download_url=download_url,
+            context_label=org.name,
         )
         response = HttpResponse(html, content_type='text/html; charset=utf-8')
         response['X-Frame-Options'] = 'SAMEORIGIN'
