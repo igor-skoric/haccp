@@ -432,3 +432,155 @@ class Docs1DmsTests(TestCase):
         })
         self.assertEqual(response.status_code, 302)
         self.assertFalse(ManagedDocument.objects.filter(code='BAD-1').exists())
+
+    def test_delete_library_keeps_or_cascades_client_copies(self):
+        doc = create_library_document(
+            self.admin,
+            code='PR-DEL',
+            title='Za brisanje',
+            category=self.category,
+            uploaded_file=_pdf('del.pdf'),
+        )
+        activate_library_document(self.admin, doc)
+        client_doc = assign_library_to_client(
+            self.admin,
+            company=self.company,
+            library_doc=doc,
+            activate=True,
+        )
+        detail = reverse('platform_library_detail', args=[doc.pk])
+        page = self.client.get(detail)
+        self.assertContains(page, 'Obriši šablon')
+
+        # Bez potvrde — blokada (re-render sa greškom).
+        blocked = self.client.post(detail, {'action': 'delete_library'})
+        self.assertEqual(blocked.status_code, 200)
+        self.assertTrue(ManagedDocument.objects.filter(pk=doc.pk).exists())
+
+        # Sa kopijama, bez keep/cascade — blokada.
+        blocked2 = self.client.post(detail, {
+            'action': 'delete_library',
+            'confirm_delete': 'on',
+        })
+        self.assertEqual(blocked2.status_code, 200)
+        self.assertTrue(ManagedDocument.objects.filter(pk=doc.pk).exists())
+
+        # Ostavi klijentske kopije (odveži).
+        kept = self.client.post(detail, {
+            'action': 'delete_library',
+            'confirm_delete': 'on',
+            'keep_client_copies': 'on',
+        })
+        self.assertEqual(kept.status_code, 302)
+        self.assertFalse(ManagedDocument.objects.filter(pk=doc.pk).exists())
+        client_doc.refresh_from_db()
+        self.assertIsNone(client_doc.source_document_id)
+        self.assertTrue(client_doc.is_active)
+
+        # Cascade putanja.
+        doc2 = create_library_document(
+            self.admin,
+            code='PR-DEL2',
+            title='Cascade',
+            category=self.category,
+            uploaded_file=_pdf('del2.pdf'),
+        )
+        activate_library_document(self.admin, doc2)
+        copy2 = assign_library_to_client(
+            self.admin,
+            company=self.company,
+            library_doc=doc2,
+            activate=True,
+        )
+        cascaded = self.client.post(
+            reverse('platform_library_detail', args=[doc2.pk]),
+            {
+                'action': 'delete_library',
+                'confirm_delete': 'on',
+                'cascade_client_copies': 'on',
+            },
+        )
+        self.assertEqual(cascaded.status_code, 302)
+        self.assertFalse(ManagedDocument.objects.filter(pk=doc2.pk).exists())
+        self.assertFalse(ClientManagedDocument.objects.filter(pk=copy2.pk).exists())
+        self.assertTrue(
+            DocumentAuditEvent.objects.filter(
+                action=DocumentAuditEvent.Action.LIBRARY_DELETE,
+            ).exists()
+        )
+
+        # Bez kopija — dovoljna potvrda.
+        doc3 = create_library_document(
+            self.admin,
+            code='PR-DEL3',
+            title='Bez kopija',
+            category=self.category,
+            uploaded_file=_pdf('del3.pdf'),
+        )
+        ok = self.client.post(
+            reverse('platform_library_detail', args=[doc3.pk]),
+            {'action': 'delete_library', 'confirm_delete': 'on'},
+        )
+        self.assertEqual(ok.status_code, 302)
+        self.assertFalse(ManagedDocument.objects.filter(pk=doc3.pk).exists())
+
+    def test_edit_assigned_client_document_metadata_and_version(self):
+        lib = create_library_document(
+            self.admin,
+            code='UP-EDIT',
+            title='Uputstvo izvor',
+            category=self.category,
+            uploaded_file=_pdf('src.pdf'),
+        )
+        activate_library_document(self.admin, lib)
+        client_doc = assign_library_to_client(
+            self.admin,
+            company=self.company,
+            library_doc=lib,
+            organization=self.org,
+            activate=True,
+        )
+        detail = reverse('platform_client_document_detail', args=[client_doc.pk])
+        page = self.client.get(detail)
+        self.assertContains(page, 'Metapodaci')
+        self.assertContains(page, 'Zameni fajl')
+
+        meta = self.client.post(detail, {
+            'action': 'update_meta',
+            'title': 'Uputstvo izmenjeno',
+            'code': 'UP-EDIT-C',
+            'category': self.category.pk,
+            'organization': self.org.pk,
+            'description': 'Prilagođeno klijentu',
+        })
+        self.assertEqual(meta.status_code, 302)
+        client_doc.refresh_from_db()
+        self.assertEqual(client_doc.title, 'Uputstvo izmenjeno')
+        self.assertEqual(client_doc.code, 'UP-EDIT-C')
+        self.assertEqual(client_doc.description, 'Prilagođeno klijentu')
+        self.assertEqual(client_doc.source_document_id, lib.pk)
+        self.assertTrue(
+            DocumentAuditEvent.objects.filter(
+                action=DocumentAuditEvent.Action.CLIENT_UPDATE,
+                entity_id=client_doc.pk,
+            ).exists()
+        )
+
+        old_version_id = client_doc.current_version_id
+        ver = self.client.post(detail, {
+            'action': 'add_version',
+            'file': _docx('nova.docx'),
+            'change_note': 'Zamena za klijenta',
+            'make_current': 'on',
+        })
+        self.assertEqual(ver.status_code, 302)
+        client_doc.refresh_from_db()
+        self.assertNotEqual(client_doc.current_version_id, old_version_id)
+        self.assertEqual(client_doc.versions.count(), 2)
+        self.assertEqual(
+            client_doc.current_version.status,
+            DocumentLifecycleStatus.CURRENT,
+        )
+        # Centralni šablon nepromenjen.
+        lib.refresh_from_db()
+        self.assertEqual(lib.versions.count(), 1)

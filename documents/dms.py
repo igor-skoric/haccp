@@ -420,6 +420,143 @@ def archive_library_document(actor, doc: ManagedDocument):
     return doc
 
 
+def _collect_file_names(versions_qs):
+    names = []
+    for version in versions_qs:
+        name = getattr(getattr(version, 'file', None), 'name', '') or ''
+        if name:
+            names.append((version.file.storage, name))
+    return names
+
+
+def _delete_stored_files(file_entries):
+    for storage, name in file_entries:
+        try:
+            if storage.exists(name):
+                storage.delete(name)
+        except Exception:
+            # Brisanje DB zapisa je primarno; orphan fajl ne sme da ruši transakciju UX-a.
+            pass
+
+
+@transaction.atomic
+def delete_library_document(actor, doc: ManagedDocument, *, cascade_client_copies: bool = False):
+    """
+    Trajno briše šablon iz biblioteke.
+
+    - Bez cascade: klijentske kopije ostaju (source_document → NULL); mora biti
+      eksplicitna odluka admina u UI (upozorenje).
+    - Sa cascade: briše i sve ClientManagedDocument kopije + njihove fajlove.
+    """
+    code = doc.code
+    doc_id = doc.pk
+    copies_qs = ClientManagedDocument.objects.filter(source_document=doc)
+    copy_count = copies_qs.count()
+    copy_ids = list(copies_qs.values_list('pk', flat=True))
+
+    library_files = _collect_file_names(doc.versions.all())
+    client_files = []
+    if cascade_client_copies and copy_count:
+        for client_doc in copies_qs.prefetch_related('versions'):
+            client_files.extend(_collect_file_names(client_doc.versions.all()))
+            # current_version FK SET_NULL — očisti pre brisanja verzija/dokumenta
+            if client_doc.current_version_id:
+                client_doc.current_version = None
+                client_doc.save(update_fields=['current_version'])
+            client_doc.delete()
+    elif copy_count and not cascade_client_copies:
+        # Eksplicitno odvezivanje — SET_NULL bi i samo uradio, ali audit beleži broj.
+        copies_qs.update(source_document=None, source_version=None)
+
+    if doc.current_version_id:
+        doc.current_version = None
+        doc.save(update_fields=['current_version'])
+    doc.delete()
+
+    record_audit(
+        action=DocumentAuditEvent.Action.LIBRARY_DELETE,
+        actor=actor,
+        entity_type='ManagedDocument',
+        entity_id=doc_id,
+        summary=(
+            f'Obrisan šablon {code}'
+            + (
+                f' (+ {copy_count} klijentskih kopija)'
+                if cascade_client_copies and copy_count
+                else (
+                    f' (odvezano {copy_count} klijentskih kopija)'
+                    if copy_count
+                    else ''
+                )
+            )
+        ),
+        payload={
+            'code': code,
+            'cascade_client_copies': cascade_client_copies,
+            'client_copy_ids': copy_ids,
+        },
+    )
+    transaction.on_commit(lambda: _delete_stored_files(library_files + client_files))
+    return doc_id
+
+
+@transaction.atomic
+def update_client_document_metadata(
+    actor,
+    doc: ClientManagedDocument,
+    *,
+    title: str,
+    code: str = '',
+    category=None,
+    description: str = '',
+    organization=None,
+):
+    """Izmena metapodataka klijentskog DMS dokumenta (uključujući dodele iz šablona)."""
+    title = (title or '').strip()
+    if not title:
+        raise ValidationError({'title': 'Upiši naziv.'})
+    code = (code or '').strip().upper()
+    description = (description or '').strip()
+    if organization is not None and organization.company_id != doc.company_id:
+        raise ValidationError({'organization': 'Lokacija ne pripada firmi dokumenta.'})
+
+    changed = {}
+    if title != doc.title:
+        changed['title'] = title
+        doc.title = title
+    if code != doc.code:
+        changed['code'] = code
+        doc.code = code
+    new_category_id = category.pk if category is not None else None
+    if new_category_id != doc.category_id:
+        changed['category_id'] = new_category_id
+        doc.category = category
+    if description != doc.description:
+        changed['description'] = description
+        doc.description = description
+    new_org_id = organization.pk if organization is not None else None
+    if new_org_id != doc.organization_id:
+        changed['organization_id'] = new_org_id
+        doc.organization = organization
+
+    if not changed:
+        return doc
+
+    doc.updated_by = actor
+    doc.full_clean()
+    doc.save()
+    record_audit(
+        action=DocumentAuditEvent.Action.CLIENT_UPDATE,
+        actor=actor,
+        company=doc.company,
+        entity_type='ClientManagedDocument',
+        entity_id=doc.pk,
+        summary=f'Izmenjen klijentski dokument · {doc.title}',
+        payload=changed,
+    )
+    return doc
+
+
 def search_library(*, q='', category_id=None, status='', kind_filter=''):
     qs = (
         ManagedDocument.objects

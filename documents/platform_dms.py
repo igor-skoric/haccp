@@ -28,6 +28,7 @@ from .dms import (
     archive_library_document,
     assign_library_to_all_clients,
     assign_library_to_client,
+    delete_library_document,
     client_documents_for_company,
     create_category,
     create_client_only_document,
@@ -38,11 +39,13 @@ from .dms import (
     record_audit,
     search_library,
     set_client_document_active,
+    update_client_document_metadata,
     update_library_metadata,
 )
 from .dms_forms import (
     AssignFromLibraryForm,
     CategoryForm,
+    ClientMetadataForm,
     ClientOnlyDocumentForm,
     ClientVersionForm,
     LibraryDocumentForm,
@@ -326,12 +329,45 @@ def platform_library_detail(request, pk):
                     ),
                 )
                 return redirect('platform_library_detail', pk=doc.pk)
+            elif action == 'delete_library':
+                if request.POST.get('confirm_delete') != 'on':
+                    raise ValidationError(
+                        'Potvrdi brisanje šablona (checkbox „Razumem da je brisanje trajno“).'
+                    )
+                copy_count = doc.client_copies.count()
+                cascade = request.POST.get('cascade_client_copies') == 'on'
+                keep_copies = request.POST.get('keep_client_copies') == 'on'
+                if copy_count and not cascade and not keep_copies:
+                    raise ValidationError(
+                        'Šablon ima klijentske kopije. Izaberi da li da ih ostaviš '
+                        'odvezane ili da ih obrišeš zajedno sa šablonom.'
+                    )
+                delete_library_document(
+                    request.user,
+                    doc,
+                    cascade_client_copies=cascade,
+                )
+                if cascade and copy_count:
+                    messages.success(
+                        request,
+                        f'Šablon i {copy_count} klijentskih kopija su obrisani.',
+                    )
+                elif copy_count:
+                    messages.success(
+                        request,
+                        f'Šablon obrisan. {copy_count} klijentskih dokumenata ostaje '
+                        'nezavisno (odvezano od šablona).',
+                    )
+                else:
+                    messages.success(request, 'Šablon je obrisan.')
+                return redirect(reverse('platform_documents') + '?tab=library')
             else:
                 messages.error(request, 'Nepoznata radnja.')
         except ValidationError as exc:
             messages.error(request, '; '.join(_flatten_errors(exc)))
 
     versions = list(doc.versions.select_related('created_by'))
+    client_copies_count = doc.client_copies.count()
     client_copies = list(
         doc.client_copies.select_related('company', 'organization')[:50]
     )
@@ -341,6 +377,7 @@ def platform_library_detail(request, pk):
         'doc': doc,
         'versions': versions,
         'client_copies': client_copies,
+        'client_copies_count': client_copies_count,
         'meta_form': meta_form,
         'version_form': version_form,
         'can_assign_all': (
@@ -364,12 +401,37 @@ def platform_client_document_detail(request, pk):
         ),
         pk=pk,
     )
+    meta_form = ClientMetadataForm(
+        company=doc.company,
+        initial={
+            'title': doc.title,
+            'code': doc.code,
+            'category': doc.category_id,
+            'organization': doc.organization_id,
+            'description': doc.description,
+        },
+    )
     version_form = ClientVersionForm()
 
     if request.method == 'POST':
         action = (request.POST.get('action') or '').strip()
         try:
-            if action == 'add_version':
+            if action == 'update_meta':
+                meta_form = ClientMetadataForm(request.POST, company=doc.company)
+                if meta_form.is_valid():
+                    update_client_document_metadata(
+                        request.user,
+                        doc,
+                        title=meta_form.cleaned_data['title'],
+                        code=meta_form.cleaned_data.get('code') or '',
+                        category=meta_form.cleaned_data.get('category'),
+                        description=meta_form.cleaned_data.get('description') or '',
+                        organization=meta_form.cleaned_data.get('organization'),
+                    )
+                    messages.success(request, 'Metapodaci dokumenta su sačuvani.')
+                    return redirect('platform_client_document_detail', pk=doc.pk)
+                messages.error(request, 'Proveri metapodatke dokumenta.')
+            elif action == 'add_version':
                 version_form = ClientVersionForm(request.POST, request.FILES)
                 if version_form.is_valid():
                     add_client_version(
@@ -379,8 +441,9 @@ def platform_client_document_detail(request, pk):
                         change_note=version_form.cleaned_data.get('change_note') or '',
                         make_current=bool(version_form.cleaned_data.get('make_current')),
                     )
-                    messages.success(request, 'Nova verzija je otpremljena.')
+                    messages.success(request, 'Nova verzija fajla je otpremljena.')
                     return redirect('platform_client_document_detail', pk=doc.pk)
+                messages.error(request, 'Proveri fajl nove verzije.')
             elif action == 'approve_version':
                 version = get_object_or_404(
                     ClientManagedDocumentVersion,
@@ -393,11 +456,11 @@ def platform_client_document_detail(request, pk):
                 return redirect('platform_client_document_detail', pk=doc.pk)
             elif action == 'activate':
                 set_client_document_active(request.user, doc, active=True)
-                messages.success(request, 'Dokument je aktiviran (admin).')
+                messages.success(request, 'Dokument je objavljen klijentu.')
                 return redirect('platform_client_document_detail', pk=doc.pk)
             elif action == 'deactivate':
                 set_client_document_active(request.user, doc, active=False)
-                messages.success(request, 'Dokument je deaktiviran.')
+                messages.success(request, 'Dokument je sakriven od klijenta.')
                 return redirect('platform_client_document_detail', pk=doc.pk)
             elif action == 'archive':
                 archive_client_document(request.user, doc)
@@ -413,6 +476,7 @@ def platform_client_document_detail(request, pk):
         'dms_tabs': _tabs('clients'),
         'doc': doc,
         'versions': list(doc.versions.select_related('created_by')),
+        'meta_form': meta_form,
         'version_form': version_form,
         'back_url': reverse('platform_client_detail', args=[doc.company_id]),
     })

@@ -56,14 +56,45 @@
       </div>
     </header>
 
+    <nav class="filter-tabs tabs-cols-4 dms-tabs" aria-label="Dokumenti sekcije">
+      {% for tab in dms_tabs %}
+        <a class="filter-tab{% if tab.on %} is-on{% endif %}" href="{{ tab.url }}">{{ tab.label }}</a>
+      {% endfor %}
+    </nav>
+
+    <section class="client-detail-card" aria-labelledby="cli-meta-title">
+      <div class="client-detail-card-head">
+        <div class="client-detail-card-heading">
+          <h2 id="cli-meta-title">Metapodaci</h2>
+          <p class="muted-inline">Izmena naziva, šifre, kategorije i opsega. Ne dira centralni šablon.</p>
+        </div>
+      </div>
+      <form method="post" class="stack-form dms-meta-form">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="update_meta">
+        {% for field in meta_form %}
+          <label class="field">
+            <span>{{ field.label }}</span>
+            {{ field }}
+            {% if field.help_text %}<span class="muted-inline">{{ field.help_text }}</span>{% endif %}
+            {{ field.errors }}
+          </label>
+        {% endfor %}
+        <div class="modal-actions">
+          <button class="button" type="submit">Sačuvaj metapodatke</button>
+        </div>
+      </form>
+    </section>
+
     <section class="client-detail-card" aria-labelledby="cli-versions-title">
       <div class="client-detail-card-head">
         <div class="client-detail-card-heading">
-          <h2 id="cli-versions-title">Verzije</h2>
+          <h2 id="cli-versions-title">Verzije fajla</h2>
+          <p class="muted-inline">Zamena fajla pravi novu verziju klijentskog dokumenta (nezavisno od biblioteke).</p>
         </div>
         <button class="button" type="button" data-open-modal="add-client-version">
           {% include 'partials/icon.html' with name='plus' css='btn-icon' %}
-          Nova verzija
+          Zameni fajl / nova verzija
         </button>
       </div>
       <div class="settings-list">
@@ -87,6 +118,7 @@
               {% endif %}
             </span>
           </div>
+          {% if ver.change_note %}<p class="muted-inline dms-note">{{ ver.change_note }} · {{ ver.created_at|date:"d.m.Y. H:i" }}</p>{% endif %}
         {% empty %}
           {% include 'partials/_empty_state.html' with icon='file-text' title='Nema verzija' description='' %}
         {% endfor %}
@@ -97,7 +129,8 @@
   <dialog class="modal" id="add-client-version" aria-labelledby="add-client-version-title">
     <div class="modal-card">
       <header class="modal-head">
-        <h2 id="add-client-version-title">Nova klijentska verzija</h2>
+        <h2 id="add-client-version-title">Zameni fajl / nova verzija</h2>
+        <p class="lede">Otpremi novi DOCX/PDF. Po defaultu postaje važeća verzija za ovog klijenta.</p>
       </header>
       <form method="post" enctype="multipart/form-data" class="modal-form">
         {% csrf_token %}
@@ -107,6 +140,7 @@
             <label class="field">
               <span>{{ field.label }}</span>
               {{ field }}
+              {% if field.help_text %}<span class="muted-inline">{{ field.help_text }}</span>{% endif %}
             </label>
           {% endfor %}
         </div>

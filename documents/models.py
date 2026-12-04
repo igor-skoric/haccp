@@ -702,6 +702,7 @@ class DocumentAuditEvent(models.Model):
         LIBRARY_ACTIVATE = 'library_activate', 'Aktiviran šablon'
         LIBRARY_ARCHIVE = 'library_archive', 'Arhiviran šablon'
         LIBRARY_VERSION_APPROVE = 'library_version_approve', 'Odobrena verzija šablona'
+        LIBRARY_DELETE = 'library_delete', 'Obrisan šablon'
         CLIENT_ASSIGN = 'client_assign', 'Dodeljen iz biblioteke'
         CLIENT_ASSIGN_ALL = 'client_assign_all', 'Dodeljen svim klijentima'
         CLIENT_CREATE = 'client_create', 'Kreiran klijentski dokument'

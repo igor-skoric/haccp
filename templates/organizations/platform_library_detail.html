@@ -47,6 +47,9 @@
             <button class="button button-ghost" type="submit">Arhiviraj</button>
           </form>
         {% endif %}
+        <button class="button button-ghost" type="button" data-open-modal="delete-library-doc">
+          Obriši šablon
+        </button>
       </div>
     </header>
 
@@ -162,6 +165,53 @@
         </div>
         <div class="modal-actions">
           <button class="button" type="submit">Otpremi</button>
+          <button class="button button-ghost" type="button" data-close-modal>Otkaži</button>
+        </div>
+      </form>
+    </div>
+  </dialog>
+
+  <dialog class="modal" id="delete-library-doc" aria-labelledby="delete-library-title">
+    <div class="modal-card">
+      <header class="modal-head">
+        <h2 id="delete-library-title">Obriši šablon</h2>
+        <p class="lede">
+          Trajno briše {{ doc.code }} iz centralne biblioteke.
+          {% if client_copies_count %}
+            Postoji {{ client_copies_count }} klijentskih kopija — izaberi šta da se desi sa njima.
+          {% else %}
+            Nema klijentskih kopija.
+          {% endif %}
+        </p>
+      </header>
+      <form method="post" class="modal-form">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="delete_library">
+        <div class="modal-body stack-form">
+          <label class="field">
+            <span>
+              <input type="checkbox" name="confirm_delete">
+              Razumem da je brisanje trajno
+            </span>
+          </label>
+          {% if client_copies_count %}
+            <label class="field">
+              <span>
+                <input type="checkbox" name="keep_client_copies" checked>
+                Ostavi klijentske dokumente (odveži od šablona)
+              </span>
+            </label>
+            <label class="field">
+              <span>
+                <input type="checkbox" name="cascade_client_copies">
+                Obriši i sve klijentske kopije
+              </span>
+            </label>
+            <p class="muted-inline">Ako označiš oba, važi brisanje kopija. Bez izbora brisanje je blokirano.</p>
+          {% endif %}
+        </div>
+        <div class="modal-actions">
+          <button class="button" type="submit">Obriši šablon</button>
           <button class="button button-ghost" type="button" data-close-modal>Otkaži</button>
         </div>
       </form>

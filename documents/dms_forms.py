@@ -217,11 +217,51 @@ class ClientOnlyDocumentForm(_FileExtMixin, forms.Form):
             self.fields['organization'].queryset = Organization.objects.none()
 
 
+class ClientMetadataForm(forms.Form):
+    title = forms.CharField(
+        label='Naziv',
+        max_length=200,
+        widget=forms.TextInput(attrs={'class': 'input'}),
+    )
+    code = forms.CharField(
+        label='Šifra',
+        required=False,
+        max_length=40,
+        widget=forms.TextInput(attrs={'class': 'input'}),
+    )
+    category = forms.ModelChoiceField(
+        label='Kategorija',
+        required=False,
+        queryset=DocumentLibraryCategory.objects.filter(is_active=True),
+        widget=forms.Select(attrs={'class': 'input'}),
+    )
+    organization = forms.ModelChoiceField(
+        label='Lokacija (opciono)',
+        required=False,
+        queryset=None,
+        widget=forms.Select(attrs={'class': 'input'}),
+        empty_label='Nivo firme',
+    )
+    description = forms.CharField(
+        label='Opis',
+        required=False,
+        widget=forms.Textarea(attrs={'class': 'input', 'rows': 2}),
+    )
+
+    def __init__(self, *args, company=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        from organizations.models import Organization
+        if company is not None:
+            self.fields['organization'].queryset = company.locations.order_by('name')
+        else:
+            self.fields['organization'].queryset = Organization.objects.none()
+
+
 class ClientVersionForm(_FileExtMixin, forms.Form):
     allowed = DMS_CLIENT_EXTENSIONS
 
     file = forms.FileField(
-        label='Novi fajl',
+        label='Novi fajl (zamena)',
         widget=forms.ClearableFileInput(attrs={
             'class': 'input',
             'accept': '.pdf,.docx',
@@ -235,7 +275,8 @@ class ClientVersionForm(_FileExtMixin, forms.Form):
     make_current = forms.BooleanField(
         label='Odmah označi kao važeću',
         required=False,
-        initial=False,
+        initial=True,
+        help_text='Nova verzija postaje važeća i vidi se klijentu ako je dokument aktivan.',
     )
 
 
