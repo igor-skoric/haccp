@@ -118,7 +118,7 @@ class TempAlertsUxTests(TestCase):
         )
         self.assertEqual(total_cards, 1)
 
-    def test_detail_separates_ack_and_reaction_and_single_back(self):
+    def test_detail_simple_reaction_flow_and_single_back(self):
         process_observations(self.org, [
             ObservationInput(
                 cold_spot=self.spot,
@@ -136,11 +136,11 @@ class TempAlertsUxTests(TestCase):
         ep = AlarmEpisode.objects.get(cold_spot=self.spot)
         detail = self.client.get(reverse('alarm_episode_detail', args=[ep.pk]))
         self.assertEqual(detail.status_code, 200)
-        self.assertContains(detail, 'Potvrdi alarm')
-        self.assertContains(detail, 'Reakcije zaposlenih')
-        self.assertContains(detail, 'ne zatvara alarm')
+        self.assertNotContains(detail, 'Potvrdi alarm')
+        self.assertNotContains(detail, 'Kreiraj korektivnu meru (OB-01)')
+        self.assertContains(detail, 'Reakcija')
+        self.assertContains(detail, 'Jedina obavezna ljudska akcija')
         self.assertContains(detail, 'Aktivan alarm')
-        self.assertContains(detail, 'Nije potvrđeno')
         self.assertContains(detail, 'Bez reakcije')
         self.assertContains(detail, 'Poslednje očitavanje u epizodi')
         self.assertContains(detail, 'Tehnički detalji')
@@ -191,10 +191,9 @@ class TempAlertsUxTests(TestCase):
         self.assertEqual(detail.status_code, 200)
         html = detail.content.decode()
         self.assertIn('Rešeno', html)
-        self.assertIn('Potvrđeno', html)
-        self.assertIn('Potvrda:', html)
+        self.assertNotIn('Potvrdi alarm', html)
+        self.assertNotIn('Kreiraj korektivnu meru (OB-01)', html)
         self.assertIn('Reakcija evidentirana', html)
-        self.assertIn('Reakcije zaposlenih', html)
         self.assertIn('Proverena vrata vitrine', html)
         self.assertIn('Poslednje očitavanje u epizodi', html)
         self.assertIn('Početak', html)
@@ -246,7 +245,8 @@ class TempAlertsUxTests(TestCase):
         self.assertEqual(detail.status_code, 200)
         self.assertContains(detail, '%RH')
         self.assertContains(detail, 'Aktivan alarm')
-        self.assertContains(detail, 'Nije potvrđeno')
+        self.assertContains(detail, 'Bez reakcije')
+        self.assertNotContains(detail, 'Potvrdi alarm')
         self.assertIn('"unit": "%RH"', detail.context['chart_json'])
         self.assertNotIn('°C', detail.context['chart_json'])
         self.assertNotIn('\\u00b0C', detail.context['chart_json'])

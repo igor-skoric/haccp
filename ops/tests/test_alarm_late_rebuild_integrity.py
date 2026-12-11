@@ -138,10 +138,7 @@ class AlarmLateRebuildObservationTests(TestCase, _AlarmLateFixtures):
         r1 = record_alarm_reaction(
             self.org, self.staff, ep, 'Prva', when=self.t0 + timedelta(minutes=12),
         )
-        r2 = record_alarm_reaction(
-            self.org, self.owner, ep, 'Druga', when=self.t0 + timedelta(minutes=13),
-        )
-        old_reaction_ids = {r1.pk, r2.pk}
+        old_reaction_ids = {r1.pk}
         process_observations(self.org, [
             self.obs(self.spot, 11.5, 4, external_id='rx1-late'),
         ])
@@ -154,7 +151,7 @@ class AlarmLateRebuildObservationTests(TestCase, _AlarmLateFixtures):
             .order_by('reacted_at', 'pk')
             .values_list('note', flat=True)
         )
-        self.assertEqual(notes, ['Prva', 'Druga'])
+        self.assertEqual(notes, ['Prva'])
         new_ids = set(
             AlarmEpisodeReaction.objects.filter(episode=nxt).values_list('pk', flat=True)
         )
@@ -278,12 +275,6 @@ class AlarmLateRebuildContractTests(TestCase, _AlarmLateFixtures):
         record_alarm_reaction(
             self.org, self.staff, ep, 'Alpha', when=self.t0 + timedelta(minutes=11),
         )
-        record_alarm_reaction(
-            self.org, self.owner, ep, 'Beta', when=self.t0 + timedelta(minutes=12),
-        )
-        record_alarm_reaction(
-            self.org, self.staff, ep, 'Gamma', when=self.t0 + timedelta(minutes=13),
-        )
         process_observations(self.org, [
             self.obs(self.spot, 11, 1, external_id='c-rx-late'),
         ])
@@ -296,7 +287,7 @@ class AlarmLateRebuildContractTests(TestCase, _AlarmLateFixtures):
             .order_by('reacted_at', 'pk')
             .values_list('note', flat=True)
         )
-        self.assertEqual(notes, ['Alpha', 'Beta', 'Gamma'])
+        self.assertEqual(notes, ['Alpha'])
 
     def test_contract_episode_id_stable_after_late(self):
         """Zaposleni koji drži /alerti/epizoda/<id>/ ne sme dobiti 404."""
@@ -467,20 +458,12 @@ class AlarmLateCategoryAndIdempotencyTests(TestCase, _AlarmLateFixtures):
             2,
         )
 
-    def test_multiple_reactions_survive_late_rebuild(self):
+    def test_single_reaction_survives_late_rebuild(self):
         ep = self.open_triggered(prefix='multi-rx')
-        ids = []
-        for i, (user, note) in enumerate([
-            (self.staff, 'R1'),
-            (self.owner, 'R2'),
-            (self.staff, 'R3'),
-            (self.owner, 'R4'),
-        ], start=1):
-            row = record_alarm_reaction(
-                self.org, user, ep, note,
-                when=self.t0 + timedelta(minutes=10 + i),
-            )
-            ids.append(row.pk)
+        row = record_alarm_reaction(
+            self.org, self.staff, ep, 'R1',
+            when=self.t0 + timedelta(minutes=11),
+        )
         process_observations(self.org, [
             self.obs(self.spot, 11, 3, external_id='multi-rx-late'),
         ])
@@ -490,7 +473,7 @@ class AlarmLateCategoryAndIdempotencyTests(TestCase, _AlarmLateFixtures):
                 .order_by('reacted_at', 'pk')
                 .values_list('pk', flat=True)
             ),
-            ids,
+            [row.pk],
         )
 
     def test_replay_same_late_batch_idempotent_no_duplicate_counts(self):

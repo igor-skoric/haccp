@@ -25,7 +25,7 @@
       <input type="hidden" name="next" value="alerts">
       <div class="form-row">
         <label for="id_corrective_{{ alert.reading_id }}">Reakcija</label>
-        <textarea class="input" name="corrective_action" id="id_corrective_{{ alert.reading_id }}" rows="2" required placeholder="Šta je urađeno? Reakcija ne zatvara alarm — potrebno je novo merenje u granicama."></textarea>
+        <textarea class="input" name="corrective_action" id="id_corrective_{{ alert.reading_id }}" rows="2" required placeholder="Šta je urađeno? Jedna napomena — alarm se zatvara kad temperatura dođe u granice."></textarea>
       </div>
       <button type="submit" class="button">Sačuvaj reakciju</button>
     </form>

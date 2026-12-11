@@ -96,14 +96,15 @@ class A2cAlarmOb01LinkTests(TestCase):
             organization=self.org, source=AlarmEpisode.Source.SENSOR,
         )
 
-    def test_get_detail_shows_cta_for_staff(self):
+    def test_get_detail_hides_ob01_cta_for_operator(self):
         ep = self._manual_episode()
         detail = self.client.get(reverse('alarm_episode_detail', args=[ep.pk]))
         self.assertEqual(detail.status_code, 200)
-        self.assertContains(detail, 'Kreiraj korektivnu meru (OB-01)')
-        self.assertContains(detail, reverse('alarm_episode_create_corrective', args=[ep.pk]))
-        self.assertTrue(detail.context['can_create_corrective'])
+        self.assertNotContains(detail, 'Kreiraj korektivnu meru (OB-01)')
+        self.assertNotContains(detail, reverse('alarm_episode_create_corrective', args=[ep.pk]))
+        self.assertFalse(detail.context['can_create_corrective'])
         self.assertIsNone(detail.context['active_corrective'])
+        self.assertContains(detail, 'Jedina obavezna ljudska akcija')
 
     def test_get_create_url_does_not_create(self):
         ep = self._manual_episode()
@@ -149,14 +150,19 @@ class A2cAlarmOb01LinkTests(TestCase):
             1,
         )
 
-    def test_detail_shows_existing_active_measure(self):
+    def test_detail_hides_existing_active_measure(self):
         ep = self._manual_episode()
         action = create_draft_from_alarm_episode(self.org, self.staff, ep)
         detail = self.client.get(reverse('alarm_episode_detail', args=[ep.pk]))
-        self.assertContains(detail, 'Otvori OB-01')
-        self.assertContains(detail, reverse('corrective_detail', args=[action.pk]))
+        self.assertNotContains(detail, 'Otvori OB-01')
+        self.assertNotContains(detail, reverse('corrective_detail', args=[action.pk]))
         self.assertNotContains(detail, 'Kreiraj korektivnu meru (OB-01)')
         self.assertFalse(detail.context['can_create_corrective'])
+        # OB-01 i dalje postoji van alarmnog UI-ja
+        self.assertEqual(
+            self.client.get(reverse('corrective_detail', args=[action.pk])).status_code,
+            200,
+        )
 
     def test_corrective_detail_links_back_to_alarm(self):
         ep = self._manual_episode()
@@ -265,9 +271,9 @@ class A2cAlarmOb01LinkTests(TestCase):
         )
         self.assertEqual(closed.status, CorrectiveAction.Status.CLOSED)
         detail = self.client.get(reverse('alarm_episode_detail', args=[ep.pk]))
-        self.assertContains(detail, closed.number)
-        self.assertContains(detail, 'Kreiraj korektivnu meru (OB-01)')
-        self.assertTrue(detail.context['can_create_corrective'])
+        self.assertNotContains(detail, closed.number)
+        self.assertNotContains(detail, 'Kreiraj korektivnu meru (OB-01)')
+        self.assertFalse(detail.context['can_create_corrective'])
 
 
 @unittest.skipUnless(_is_postgres(), 'A2c concurrency zahteva PostgreSQL')

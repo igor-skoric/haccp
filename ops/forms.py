@@ -130,14 +130,14 @@ class CorrectiveActionForm(forms.Form):
 
 
 class AlarmReactionForm(forms.Form):
-    """Jedno polje — kompatibilno sa record_alarm_reaction(note=...)."""
+    """Jedna reakcija/korektivna napomena — jedini obavezan ljudski korak."""
 
     note = forms.CharField(
         label='Reakcija',
         widget=forms.Textarea(attrs={
             'class': 'input',
             'rows': 4,
-            'placeholder': 'Šta si zatekao, šta si preduzeo, napomena…',
+            'placeholder': 'Šta si preduzeo (jedna napomena)…',
         }),
     )
 

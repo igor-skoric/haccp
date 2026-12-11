@@ -294,21 +294,22 @@ class AlarmEpisodeTests(TestCase):
         self.assertEqual(ep.acknowledged_by_id, self.staff_a.pk)
         self.assertEqual(ep.acknowledged_at, first_time)
 
-    def test_multiple_reactions_keep_history(self):
+    def test_second_reaction_rejected(self):
         process_observations(self.org_a, [
             self._obs(self.spot_a1, 12, 0),
             self._obs(self.spot_a1, 13, 10),
         ])
         ep = AlarmEpisode.objects.get(cold_spot=self.spot_a1)
         record_alarm_reaction(self.org_a, self.staff_a, ep, 'Proverio vratanca')
-        record_alarm_reaction(self.org_a, self.owner_a, ep, 'Pozvan servis')
+        with self.assertRaises(ValidationError):
+            record_alarm_reaction(self.org_a, self.owner_a, ep, 'Pozvan servis')
         ep.refresh_from_db()
         self.assertEqual(ep.reaction_note, 'Proverio vratanca')
         self.assertEqual(ep.reacted_by_id, self.staff_a.pk)
         notes = list(
             AlarmEpisodeReaction.objects.filter(episode=ep).values_list('note', flat=True)
         )
-        self.assertEqual(notes, ['Proverio vratanca', 'Pozvan servis'])
+        self.assertEqual(notes, ['Proverio vratanca'])
 
     def test_monitoring_disabled_creates_no_offline_alarms(self):
         self.assertFalse(self.spot_a1.monitoring_enabled)

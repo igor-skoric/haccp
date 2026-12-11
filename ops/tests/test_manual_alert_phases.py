@@ -112,7 +112,7 @@ class ManualAlertPhaseTests(TestCase):
             self.assertContains(detail, 'Proizvodi premešteni')
             self.assertContains(
                 detail,
-                'temperaturno odstupanje još traje',
+                'Alarm se zatvara kad novo merenje potvrdi temperaturu u granicama',
             )
 
             home = self.client.get(reverse('today'))

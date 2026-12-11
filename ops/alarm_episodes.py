@@ -1077,6 +1077,11 @@ def acknowledge_alarm(organization, user, episode: AlarmEpisode, *, when=None):
 
 
 def record_alarm_reaction(organization, user, episode: AlarmEpisode, note: str, *, when=None):
+    """Jedina obavezna ljudska akcija na alarmu: jedna reakcija/korektivna napomena.
+
+    Oporavak (merenje u granicama) zatvara temperaturni deo; sa reakcijom epizoda
+    ide u Rešeno. Potvrda alarma i OB-01 nisu deo ovog toka.
+    """
     if organization is None or not can_operate(user, organization):
         raise PermissionDenied('Nemaš pravo rada na ovom objektu.')
     if episode.organization_id != organization.pk:
@@ -1094,6 +1099,10 @@ def record_alarm_reaction(organization, user, episode: AlarmEpisode, note: str, 
             raise ValidationError(
                 'Administrativno zatvorena epizoda ne prima nove reakcije.'
             )
+        if locked.reacted_at is not None or locked.has_reaction:
+            raise ValidationError(
+                {'note': 'Reakcija je već evidentirana. Dozvoljena je samo jedna.'}
+            )
         reaction = AlarmEpisodeReaction.objects.create(
             episode=locked,
             note=text,
@@ -1102,12 +1111,10 @@ def record_alarm_reaction(organization, user, episode: AlarmEpisode, note: str, 
         if when is not None:
             AlarmEpisodeReaction.objects.filter(pk=reaction.pk).update(reacted_at=moment)
             reaction.refresh_from_db()
-        # Denormalizovano: prva reakcija ostaje na epizodi; kasnije ne prepisuju original
-        if locked.reacted_at is None:
-            locked.reaction_note = text
-            locked.reacted_by = user
-            locked.reacted_at = moment
-            locked.save(update_fields=['reaction_note', 'reacted_by', 'reacted_at', 'updated_at'])
+        locked.reaction_note = text
+        locked.reacted_by = user
+        locked.reacted_at = moment
+        locked.save(update_fields=['reaction_note', 'reacted_by', 'reacted_at', 'updated_at'])
         return reaction
 
 

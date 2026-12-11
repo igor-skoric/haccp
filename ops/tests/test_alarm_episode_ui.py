@@ -7,7 +7,7 @@ from django.urls import reverse
 
 from accounts.models import User
 from ops.alarm_episodes import ObservationInput, process_observations, record_alarm_reaction
-from ops.models import AlarmEpisode, ColdSpot, MeasurementParameter
+from ops.models import AlarmEpisode, AlarmEpisodeReaction, ColdSpot, MeasurementParameter
 from ops.temperatures import seed_default_cold_spots, open_alerts, record_temperature, update_cold_spot_config
 from organizations.models import Industry, Organization, OrganizationSettings
 
@@ -211,17 +211,17 @@ class AlarmEpisodeUITests(TestCase):
         self.assertEqual(ep.acknowledged_by_id, first_by)
         self.assertEqual(ep.acknowledged_at, first_at)
 
-    def test_multiple_reactions_on_detail(self):
+    def test_single_reaction_on_detail_rejects_second(self):
         ep = self._active_episode()
         react_url = reverse('alarm_episode_react', args=[ep.pk])
         self.client.post(react_url, {'note': 'Proverio vrata'})
         self.client.force_login(self.owner_a)
-        self.client.post(react_url, {'note': 'Pozvan serviser'})
-        detail = self.client.get(reverse('alarm_episode_detail', args=[ep.pk]))
-        self.assertEqual(detail.status_code, 200)
-        self.assertContains(detail, 'Proverio vrata')
-        self.assertContains(detail, 'Pozvan serviser')
-        self.assertContains(detail, 'csrfmiddlewaretoken')
+        second = self.client.post(react_url, {'note': 'Pozvan serviser'}, follow=True)
+        self.assertEqual(second.status_code, 200)
+        self.assertContains(second, 'Proverio vrata')
+        self.assertNotContains(second, 'Pozvan serviser')
+        self.assertContains(second, 'Dozvoljena je samo jedna')
+        self.assertEqual(AlarmEpisodeReaction.objects.filter(episode=ep).count(), 1)
 
     def test_history_after_reaction_on_recovered(self):
         process_observations(self.org_a, [
