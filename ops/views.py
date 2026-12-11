@@ -28,7 +28,6 @@ from .corrective_actions import (
     active_corrective_for_goods_receipt,
     corrective_action_counts,
     corrective_action_queryset,
-    corrective_actions_for_alarm_episode,
     corrective_actions_for_goods_receipt,
     create_draft_from_alarm_episode,
     create_draft_from_goods_receipt,
@@ -636,8 +635,8 @@ def temperature_corrective(request, pk):
             )
             messages.success(
                 request,
-                'Reakcija je evidentirana. Alarm ostaje aktivan dok novo merenje '
-                'ne potvrdi temperaturu u granicama.',
+                'Reakcija je evidentirana. Alarm se zatvara kad temperatura '
+                'dođe u granice.',
             )
         except PermissionDenied:
             return HttpResponseForbidden()
@@ -649,7 +648,7 @@ def temperature_corrective(request, pk):
     next_name = request.POST.get('next')
     if next_name == 'temperatures':
         return redirect('temperatures')
-    # Reakcija ne zatvara temperaturni alert — ostaje u Aktivni do novog merenja.
+    # Bez reakcije + van granica → aktivni; sa reakcijom i dalje aktivni dok se ne oporavi.
     return redirect(reverse('alerts') + '?tab=active')
 
 
@@ -1120,8 +1119,8 @@ def _alarm_detail_context(
     has_points = bool(chart and chart.get('has_points'))
     can_op = can_operate(request.user, org)
     can_cfg = can_configure(request.user, org)
-    active_ob01 = active_corrective_for_alarm_episode(org, episode)
-    linked_ob01 = corrective_actions_for_alarm_episode(org, episode)
+    # OB-01 ostaje dostupan servisno / na /korektivne/, ali nije deo operaterskog
+    # toka na detalju alarma (jedina ljudska akcija = jedna reakcija).
     detail = episode_detail(episode)
     return {
         'nav': 'alerts',
@@ -1142,9 +1141,9 @@ def _alarm_detail_context(
             and detail.get('is_administratively_closed') is False
             and episode.is_active_alarm
         ),
-        'active_corrective': active_ob01,
-        'linked_correctives': linked_ob01,
-        'can_create_corrective': can_op and active_ob01 is None and episode.is_open,
+        'active_corrective': None,
+        'linked_correctives': [],
+        'can_create_corrective': False,
     }
 
 
@@ -1230,22 +1229,26 @@ def alarm_episode_react(request, pk):
     if form.is_valid():
         try:
             record_alarm_reaction(org, request.user, episode, form.cleaned_data['note'])
-            messages.success(
-                request,
-                'Reakcija je evidentirana. To ne zatvara alarm — '
-                'potrebno je merenje u granicama.',
-            )
+            episode.refresh_from_db()
+            if episode.recovered_at is not None:
+                messages.success(
+                    request,
+                    'Reakcija je evidentirana. Alarm je rešen.',
+                )
+            else:
+                messages.success(
+                    request,
+                    'Reakcija je evidentirana. Alarm se zatvara kad temperatura '
+                    'dođe u granice.',
+                )
             return redirect('alarm_episode_detail', pk=pk)
         except PermissionDenied:
             return render(request, '403.html', status=403)
         except ValidationError as exc:
-            if hasattr(exc, 'message_dict') and 'note' in exc.message_dict:
-                form.add_error('note', exc.message_dict['note'])
-            else:
-                messages.error(
-                    request,
-                    '; '.join(exc.messages) if hasattr(exc, 'messages') else str(exc),
-                )
+            # Forma se ne prikazuje kad reakcija već postoji — grešku šaljemo flash-om.
+            for text in _validation_messages(exc):
+                messages.error(request, text)
+            return redirect('alarm_episode_detail', pk=pk)
     return render(
         request,
         'ops/alarm_episode_detail.html',

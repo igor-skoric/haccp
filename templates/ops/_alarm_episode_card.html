@@ -11,8 +11,11 @@
   {% endif %}
   <span class="alert-time">{{ card.started_at|date:"d.m. H:i" }} · {{ card.duration }}</span>
   <span class="episode-flags">
-    {% if card.acknowledged %}Potvrđen{% else %}Nije potvrđen{% endif %}
-    ·
     {% if card.has_reaction %}Reakcija evidentirana{% else %}Bez reakcije{% endif %}
+    {% if card.recovered_at and not card.is_administratively_closed %}
+      · Temperatura u granicama
+    {% elif not card.is_administratively_closed and not card.recovered_at %}
+      · Temperatura van granica
+    {% endif %}
   </span>
 </a>

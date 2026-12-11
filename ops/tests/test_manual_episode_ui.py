@@ -142,17 +142,18 @@ class ManualEpisodeUiTests(TestCase):
         ]
         self.assertEqual(legacy, [])
 
-    def test_multiple_reactions_on_manual_episode(self):
+    def test_single_reaction_on_manual_episode(self):
         self._manual(self.spot_a, '9.0', NOW)
         ep = AlarmEpisode.objects.get(source=AlarmEpisode.Source.MANUAL, organization=self.org)
         url = reverse('alarm_episode_react', args=[ep.pk])
         self.client.post(url, {'note': 'Prva reakcija'})
         self.client.force_login(self.owner)
-        self.client.post(url, {'note': 'Druga reakcija'})
-        detail = self.client.get(reverse('alarm_episode_detail', args=[ep.pk]))
-        self.assertContains(detail, 'Prva reakcija')
-        self.assertContains(detail, 'Druga reakcija')
-        self.assertEqual(AlarmEpisodeReaction.objects.filter(episode=ep).count(), 2)
+        second = self.client.post(url, {'note': 'Druga reakcija'}, follow=True)
+        self.assertEqual(second.status_code, 200)
+        self.assertContains(second, 'Prva reakcija')
+        self.assertNotContains(second, 'Druga reakcija')
+        self.assertContains(second, 'Dozvoljena je samo jedna')
+        self.assertEqual(AlarmEpisodeReaction.objects.filter(episode=ep).count(), 1)
         ep.refresh_from_db()
         self.assertEqual(ep.reaction_note, 'Prva reakcija')
 
@@ -243,7 +244,7 @@ class ManualEpisodeUiTests(TestCase):
         detail = self.client.get(reverse('alarm_episode_detail', args=[ep.pk]))
         self.assertEqual(detail.status_code, 200)
         self.assertContains(detail, 'Ručno OB-10')
-        self.assertContains(detail, 'bez senzorske tolerancije')
+        self.assertContains(detail, 'isti model za ručni i senzorski unos')
         self.assertTrue(detail.context['is_manual_episode'])
         self.assertContains(detail, 'Odstupanja')
         self.assertContains(detail, '2')

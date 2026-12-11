@@ -73,9 +73,9 @@ class A2bAlarmTerminologyTests(TestCase):
 
             detail = self.client.get(reverse('alarm_episode_detail', args=[ep.pk]))
             self.assertContains(detail, 'Aktivan alarm')
-            self.assertContains(detail, 'temperaturno odstupanje još traje')
-            self.assertContains(detail, 'ne zatvara alarm')
-            self.assertContains(detail, 'formalna OB-01')
+            self.assertContains(detail, 'Alarm se zatvara kad novo merenje potvrdi temperaturu u granicama')
+            self.assertContains(detail, 'Jedina obavezna ljudska akcija')
+            self.assertNotContains(detail, 'Kreiraj korektivnu meru (OB-01)')
             self.assertNotContains(detail, 'Reakcija / korektivna mera')
             self.assertEqual(detail.context['detail']['tech_status'], 'Aktivan alarm')
 
